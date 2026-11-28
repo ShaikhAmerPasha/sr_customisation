@@ -1,0 +1,173 @@
+diff --git a/frontend/src/components/GroupBookingDialog.tsx b/frontend/src/components/GroupBookingDialog.tsx
+index 17ed9f45..fcdf6110 100644
+--- a/frontend/src/components/GroupBookingDialog.tsx
++++ b/frontend/src/components/GroupBookingDialog.tsx
+@@ -111,6 +111,19 @@ export function parseGuestRows(text: string): string[][] {
+   return rows.filter((r) => r[0])
+ }
+ 
++/** One numbered section of the single-page group form. */
++function Sec(props: { n: string; title: string; children: React.ReactNode }) {
++  return (
++    <section>
++      <h3 className="mb-2 flex items-center gap-2 border-b border-zinc-200 pb-1 text-xs font-semibold uppercase tracking-wider text-zinc-500">
++        <span className="grid size-5 place-items-center rounded-full bg-brand-50 text-[11px] text-brand-700">{props.n}</span>
++        {props.title}
++      </h3>
++      {props.children}
++    </section>
++  )
++}
++
+ export default function GroupBookingDialog(props: {
+   onClose: () => void
+   onDone: (group?: string) => void
+@@ -118,7 +131,6 @@ export default function GroupBookingDialog(props: {
+   const { t } = useT()
+   const today = ymd(new Date())
+   const [options, setOptions] = useState<BookingOptions | null>(null)
+-  const [step, setStep] = useState(1)
+   const [busy, setBusy] = useState(false)
+   const [error, setError] = useState<string | null>(null)
+   const [notice, setNotice] = useState<string | null>(null)
+@@ -254,7 +266,7 @@ export default function GroupBookingDialog(props: {
+   const step2Ok = total > 0 && blocks.every((b) => b.room_type && peak(b) > 0) && !shortTypes.length
+   const masterNamed = !!rooming[masterKey]?.guest_name.trim() && slots.some((s) => s.key === masterKey)
+   const step3Ok = (!byMain || masterNamed) && !shortTypes.length
+-  const stepOk = [step1Ok, step2Ok, step3Ok][step - 1]
++  const allOk = !!step1Ok && !!step2Ok && !!step3Ok
+ 
+   // the pattern shown in the empty paste box, with the property's own room types
+   const rtNames = options?.room_types.map((x) => x.room_type_name) ?? []
+@@ -270,16 +282,21 @@ export default function GroupBookingDialog(props: {
+   const setGuest = (key: string, patch: Partial<Guest>) =>
+     setRooming((r) => ({ ...r, [key]: { ...(r[key] ?? { guest_name: "", phone: "", others: "" }), ...patch } }))
+ 
+-  function next() {
+-    // the main guest fills the first room of the rooming list by default
+-    if (step === 2 && slots.length) {
+-      const first = slots[0].key
+-      const key = slots.some((s) => s.key === masterKey) ? masterKey : first
+-      setMasterKey(key)
+-      if (!rooming[key]?.guest_name.trim()) setGuest(key, { guest_name: g.guest_name.trim(), phone: g.phone })
++  // The main guest fills the first room of the rooming list, and follows the main
++  // guest's name until the desk types over it.
++  const autoName = useRef("")
++  useEffect(() => {
++    if (!slots.length) return
++    const key = slots.some((x) => x.key === masterKey) ? masterKey : slots[0].key
++    if (key !== masterKey) setMasterKey(key)
++    const cur = rooming[key]?.guest_name ?? ""
++    const want = g.guest_name.trim()
++    if (want && (!cur.trim() || cur === autoName.current)) {
++      setGuest(key, { guest_name: want, phone: g.phone })
++      autoName.current = want
+     }
+-    setStep(step + 1)
+-  }
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [slots.length, g.guest_name, g.phone, masterKey])
+ 
+   /** Fill the rooming list from imported rows (Name, Phone, Room type). A
+    *  row naming a room type goes to a room of that type. When every blocked
+@@ -379,8 +396,6 @@ export default function GroupBookingDialog(props: {
+     }
+   }
+ 
+-  const steps = [t("Group"), t("Rooms"), t("Guest names"), t("Price and confirm")]
+-
+   return (
+     <div
+       className="fixed inset-0 z-50"
+@@ -390,17 +405,10 @@ export default function GroupBookingDialog(props: {
+       onKeyDown={(e) => e.key === "Escape" && props.onClose()}
+     >
+       <div className="absolute inset-0 bg-black/40 animate-fade-in" onClick={props.onClose} aria-hidden />
+-      <div className="absolute inset-y-0 right-0 flex h-full w-full flex-col bg-white shadow-2xl animate-sheet-in md:w-2/3 lg:w-1/2">
++      <div className="absolute inset-y-0 right-0 flex h-full w-full flex-col bg-white shadow-2xl animate-sheet-in md:w-2/3">
+         <header className="flex shrink-0 items-center justify-between gap-4 border-b border-zinc-200 px-6 py-4">
+           <div className="min-w-0">
+             <h2 className="text-xl font-semibold tracking-tight text-zinc-900">{t("New group booking")}</h2>
+-            <ol className="mt-1 flex flex-wrap gap-3 text-xs">
+-              {steps.map((s, i) => (
+-                <li key={s} className={i + 1 === step ? "font-semibold text-brand-700" : "text-zinc-400"}>
+-                  {i + 1}. {s}
+-                </li>
+-              ))}
+-            </ol>
+           </div>
+           <button onClick={props.onClose} aria-label={t("Close")} className="text-zinc-400 hover:text-zinc-700">
+             <X className="size-5" />
+@@ -451,7 +459,9 @@ export default function GroupBookingDialog(props: {
+                 </ul>
+               )}
+             </div>
+-          ) : step === 1 ? (
++          ) : (
++            <div className="space-y-6">
++            <Sec n="1" title={t("Group")}>
+             <div className="grid gap-3 sm:grid-cols-2">
+               <label className="block sm:col-span-2">
+                 <span className="mb-1 block text-sm font-medium text-zinc-600">{t("Group name")}</span>
+@@ -507,7 +517,8 @@ export default function GroupBookingDialog(props: {
+                 <PhoneInput value={g.phone} onChange={(v) => setG({ ...g, phone: v })} />
+               </label>
+             </div>
+-          ) : step === 2 ? (
++            </Sec>
++            <Sec n="2" title={t("Rooms")}>
+             <div className="space-y-3">
+               <p className="text-sm text-zinc-600">
+                 {t("How many rooms does the group need? These rooms are kept for the group until the guests are named.")}
+@@ -593,7 +604,8 @@ export default function GroupBookingDialog(props: {
+                 )}
+               </div>
+             </div>
+-          ) : step === 3 ? (
++            </Sec>
++            <Sec n="3" title={t("Guest names (optional)")}>
+             <div className="space-y-3 text-sm">
+               <p className="text-zinc-600">
+                 {t("Name the guest for each room, one by one or from Excel. Rooms left empty stay held for the group and can be named later.")}
+@@ -703,7 +715,8 @@ export default function GroupBookingDialog(props: {
+                 ))}
+               </p>
+             </div>
+-          ) : (
++            </Sec>
++            <Sec n="4" title={t("Price and confirm")}>
+             <div className="space-y-4 text-sm">
+               {prices && (
+                 <table className="w-full">
+@@ -779,6 +792,8 @@ export default function GroupBookingDialog(props: {
+                 )}
+               </div>
+             </div>
++            </Sec>
++            </div>
+           )}
+         </div>
+ 
+@@ -790,17 +805,11 @@ export default function GroupBookingDialog(props: {
+             </>
+           ) : (
+             <>
+-              <Button variant="outline" onClick={() => (step === 1 ? props.onClose() : setStep(step - 1))}>
+-                {step === 1 ? t("Cancel") : t("Back")}
+-              </Button>
+-              {step < 4 ? (
+-                <Button disabled={!stepOk} onClick={next}>{t("Next")}</Button>
+-              ) : (
+-                <div className="flex gap-2">
+-                  <Button variant="outline" disabled={busy} onClick={() => create(true)}>{t("Save as quotation")}</Button>
+-                  <Button disabled={busy} onClick={() => create(false)}>{t("Book group")}</Button>
+-                </div>
+-              )}
++              <Button variant="outline" onClick={props.onClose}>{t("Cancel")}</Button>
++              <div className="flex gap-2">
++                <Button variant="outline" disabled={busy || !allOk} onClick={() => create(true)}>{t("Save as quotation")}</Button>
++                <Button disabled={busy || !allOk} onClick={() => create(false)}>{t("Book group")}</Button>
++              </div>
+             </>
+           )}
+         </footer>
