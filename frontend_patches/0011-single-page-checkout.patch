@@ -1,0 +1,538 @@
+--- a/frontend/src/components/CheckOutDialog.tsx
++++ b/frontend/src/components/CheckOutDialog.tsx
+@@ -11,7 +11,7 @@
+ import { cn } from "../lib/utils"
+ import { Button } from "./ui/button"
+ import { Sheet } from "./ui/sheet"
+-import { StepFlowFooter, StepFlowHeader, useStepFlow, type FlowStep } from "./StepFlow"
++import { useStepFlow, type FlowStep } from "./StepFlow"
+ import TillCard, { type TillState } from "./TillCard"
+ import ChangeCompany from "./ChangeCompany"
+ import FolioDiscount from "./FolioDiscount"
+@@ -233,19 +233,53 @@
+   "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm " +
+   "focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
+ 
++/* SR: the agreed rate covers the meal, so the meal is not shown as a price of its own. The meal line is
++   added into the room line of the same night, for display only; the folio keeps both lines. */
++const dateIn = (s: string) => (s.match(/\d{4}-\d{2}-\d{2}/) ?? [""])[0]
++
++function foldMeal<T extends { charge_type: string; description: string; amount: number; gst_amount: number; folio: string }>(
++  lines: T[], day: (l: T) => string,
++): T[] {
++  const rooms = new Map<string, T>()
++  for (const l of lines)
++    if (l.charge_type === "Room") rooms.set(`${l.folio}|${day(l)}`, { ...l, description: `${l.description} · ${translate("meal included")}` })
++  const out: T[] = []
++  for (const l of lines) {
++    const key = `${l.folio}|${day(l)}`
++    if (l.charge_type === "Meal Plan" && rooms.has(key)) {
++      const r = rooms.get(key) as T
++      r.amount += l.amount
++      r.gst_amount += l.gst_amount
++      continue
++    }
++    out.push(l.charge_type === "Room" ? (rooms.get(key) ?? l) : l)
++  }
++  return out
++}
++
++function foldMealCtx(c: CheckoutContext): CheckoutContext {
++  const groups = Object.fromEntries(Object.entries(c.groups).map(([k, g]) =>
++    [k, { ...g, lines: foldMeal(g.lines, (l) => dateIn(l.description)) }]))
++  const folios = c.folios.map((f) => ({ ...f, charges: foldMeal(f.charges, (l) => dateIn(l.description)) }))
++  const bs = c.bill_split
++    ? { ...c.bill_split, will_post_lines: foldMeal(c.bill_split.will_post_lines, (l) => l.posting_date) }
++    : c.bill_split
++  return { ...c, groups, folios, bill_split: bs }
++}
++
+ function Section(props: { title: string; tone?: "warn" | "info" | "ok"; children: ReactNode }) {
+   useUILanguage()
+   return (
+     <section
+       className={cn(
+-        "rounded-xl border p-3 sm:p-4",
++        "rounded-xl border p-2.5",
+         props.tone === "warn" && "border-amber-200 bg-amber-50/60",
+         props.tone === "info" && "border-sky-200 bg-sky-50/50",
+         props.tone === "ok" && "border-emerald-200 bg-emerald-50/60",
+         !props.tone && "border-zinc-200",
+       )}
+     >
+-      <h3 className="mb-2 text-sm font-semibold text-zinc-800">{translate(props.title)}</h3>
++      <h3 className="mb-1.5 text-sm font-semibold text-zinc-800">{translate(props.title)}</h3>
+       {props.children}
+     </section>
+   )
+@@ -288,7 +322,11 @@
+   const { t } = useT()
+   const loc = useLocale()
+   const { ensureUnlocked } = useCashierAuth()
+-  const [ctx, setCtx] = useState<CheckoutContext | null>(null)
++  const [ctxRaw, setCtx] = useState<CheckoutContext | null>(null)
++  const [mealIncluded, setMealIncluded] = useState(false)
++  const [extras, setExtras] = useState<{ agreed_rate: number | null; tax_mode: string | null; gst_number: string | null; internal_remarks: string } | null>(null)
++  const [openRequests, setOpenRequests] = useState<{ kind: string | null; instruction: string; due_at: string | null; department: string }[]>([])
++  const ctx = useMemo(() => (ctxRaw && mealIncluded ? foldMealCtx(ctxRaw) : ctxRaw), [ctxRaw, mealIncluded])
+   const [loadError, setLoadError] = useState<string | null>(null)
+   const [error, setError] = useState<string | null>(null)
+   const [busy, setBusy] = useState(false)
+@@ -313,7 +351,7 @@
+   const [companyOk, setCompanyOk] = useState(false)
+   const [changingCompany, setChangingCompany] = useState(false)
+   const [override, setOverride] = useState("")
+-  const [skipped, setSkipped] = useState<Record<string, boolean>>({})
++  const [skipped] = useState<Record<string, boolean>>({})
+   const [ticked, setTicked] = useState<Record<string, boolean>>({})
+   const shown = useRef(new Set<StepKey>())
+ 
+@@ -336,6 +374,18 @@
+     void load()
+   }, [load])
+ 
++  // SR: what the desk wants beside the bill: agreed rate, GST, remarks and requests still open
++  useEffect(() => {
++    call<{ agreed_rate: number | null; tax_mode: string | null; meal_included: boolean; gst_number: string | null; internal_remarks: string }>(
++      "sr_customisation.stay_notes.reservation_extras", { reservation: props.reservation })
++      .then((x) => { setExtras(x); setMealIncluded(Boolean(x.meal_included)) })
++      .catch(() => {})
++    call<{ status: string; kind: string | null; instruction: string; due_at: string | null; department: string }[]>(
++      "sr_customisation.reminders.instructions", { reservation: props.reservation })
++      .then((rows) => setOpenRequests(rows.filter((x) => x.status === "Open")))
++      .catch(() => {})
++  }, [props.reservation])
++
+   // sensible defaults once the context arrives
+   useEffect(() => {
+     if (!ctx) return
+@@ -392,6 +442,14 @@
+   }
+   for (const k of Object.keys(need) as StepKey[]) if (need[k]) shown.current.add(k)
+ 
++  // SR: one page. Before check-out: the early / bill / late / company / payment parts that apply, then one
++  // button. After check-out: the invoices.
++  const show = (k: StepKey) => {
++    if (checkedOut) return k === "invoice"
++    if (k === "invoice" || k === "guest") return false
++    return k === "confirm" ? true : need[k]
++  }
++
+   const settleDone = Boolean(ctx?.settled && !settleProblems.length)
+   const steps: FlowStep[] = useMemo(() => {
+     const done = (k: StepKey) => checkedOut && k !== "invoice"
+@@ -453,14 +511,6 @@
+     window.addEventListener("keydown", onKey)
+     return () => window.removeEventListener("keydown", onKey)
+   }, [current, guestSteps])
+-  // a step the desk has moved past counts as done unless it says otherwise
+-  const headerSteps = useMemo(() => {
+-    const order = flow.visible.map((s) => s.key)
+-    const at = order.indexOf(current)
+-    return steps.map((s) =>
+-      !s.status && order.indexOf(s.key) > -1 && order.indexOf(s.key) < at
+-        ? { ...s, status: "done" as const } : s)
+-  }, [steps, flow.visible, current])
+   // a stay leaving early opens on that step: it changes the bill
+   const earlyShown = useRef(false)
+   useEffect(() => {
+@@ -684,61 +734,42 @@
+   const close = checkedOut ? () => void finishCheckout() : props.onClose
+   const r = ctx?.reservation
+ 
+-  // ---- footer: what Continue means on each step ----------------------
+-  let continueLabel: string | undefined
+-  let continueDisabled = false
+-  let disabledReason: string | undefined
+-  let onContinue: (() => void) | undefined = flow.next
+-  if (current === "review") continueDisabled = reviewProblems.length > 0
+-  if (current === "early" && early && !early.applied) {
+-    continueDisabled = earlyProblems.length > 0
+-    if (continueDisabled) disabledReason = t("Shorten the stay above to continue.")
+-  }
+-  if (current === "company") {
+-    continueDisabled = !companyOk || (creditBlocked && (!credit?.can_override || !override.trim()))
+-    if (!companyOk) disabledReason = t("Tick the confirmation above to continue.")
+-    else if (creditBlocked && credit?.can_override && !override.trim())
+-      disabledReason = t("Write the reason for the override to continue.")
+-  }
+-  if (current === "settle") {
+-    continueDisabled = !settleDone
+-    if (!settleDone) continueLabel = t("Settle to continue")
+-    if (!settleDone && ctx && !ctx.till.open)
+-      disabledReason = t("Open your till above, then collect or refund.")
+-  }
+-  if (current === "confirm") {
+-    continueLabel = busy ? t("Checking out…") : t("Check out")
+-    continueDisabled = checkedOut || !ctx?.actions.can_checkout &&
+-      !(creditBlocked && credit?.can_override && override.trim() && ctx?.settled)
+-    onContinue = () => void doCheckOut()
+-    if (ctx && !ctx.actions.can_check_out_role) {
+-      continueDisabled = true
+-      disabledReason = t("Only Front Desk or a Hotel Admin can check the guest out.")
+-    }
+-  }
+-  if (current === "invoice") {
+-    continueLabel = invoicesPending ? t("Generate invoices & finish") : t("Finish")
+-    continueDisabled = !checkedOut || tillBlocksInvoice
+-    onContinue = () => void finishCheckout()
+-    if (tillBlocksInvoice)
+-      disabledReason = t("Open your till above to issue the invoice.")
+-  }
+-
++  // ---- footer: one button, and what still stops it ------------------------
++  const why: string[] = []
++  if (!checkedOut) {
++    if (reviewProblems.length) why.push(t("Resolve the open bills above"))
++    if (early && !early.applied && earlyProblems.length) why.push(t("Shorten the stay (leaving early)"))
++    if (need.company && !companyOk) why.push(t("Tick the company confirmation"))
++    if (creditBlocked && (!credit?.can_override || !override.trim()))
++      why.push(credit?.can_override ? t("Write the reason for the credit override") : t("Company credit is blocked"))
++    if (need.settle && !settleDone)
++      why.push(ctx && !ctx.till.open ? t("Open your till, then collect or refund") : t("Collect or refund the balance"))
++    if (ctx && !ctx.actions.can_check_out_role) why.push(t("Only Front Desk or a Hotel Admin can check the guest out"))
++  }
++  const canGo = checkedOut
++    ? !tillBlocksInvoice
++    : !!ctx && why.length === 0 && (ctx.actions.can_checkout || !!(creditBlocked && credit?.can_override && override.trim() && ctx.settled))
++  const goLabel = busy
++    ? t("Working…")
++    : checkedOut
++      ? (invoicesPending ? t("Generate invoices & finish") : t("Finish"))
++      : t("Check out and generate invoice")
+   const footer = (
+-    <StepFlowFooter
+-      start={<Button variant="outline" onClick={close}>{checkedOut ? t("Close") : t("Cancel")}</Button>}
+-      error={error}
+-      busy={busy || !ctx}
+-      onBack={!flow.isFirst && !(checkedOut && current === "invoice") ? flow.back : undefined}
+-      onSkip={flow.step?.optional && !checkedOut ? () => {
+-        setSkipped((s) => ({ ...s, [current]: true }))
+-        flow.next()
+-      } : undefined}
+-      onContinue={onContinue}
+-      continueLabel={continueLabel}
+-      continueDisabled={continueDisabled}
+-      disabledReason={disabledReason}
+-    />
++    <div className="flex flex-wrap items-center gap-2">
++      <Button variant="outline" onClick={close}>{checkedOut ? t("Close") : t("Cancel")}</Button>
++      <div className="min-w-0 flex-1 text-sm">
++        {error && <p role="alert" className="text-rose-700">{error}</p>}
++        {!error && !checkedOut && why.length > 0 && (
++          <p className="text-amber-800">{t("To check out:")} {why.join(" · ")}</p>
++        )}
++        {!error && checkedOut && tillBlocksInvoice && (
++          <p className="text-amber-800">{t("Open your till above to issue the invoice.")}</p>
++        )}
++      </div>
++      <Button disabled={busy || !ctx || !canGo} onClick={() => (checkedOut ? void finishCheckout() : void doCheckOut())}>
++        {goLabel}
++      </Button>
++    </div>
+   )
+ 
+   return (
+@@ -761,16 +792,19 @@
+       )}
+       {loadError && !ctx && <p role="alert" className="text-sm text-rose-700">{loadError}</p>}
+       {ctx && r && (
+-        <div className="space-y-4">
+-          <StepFlowHeader
+-            steps={headerSteps}
+-            current={current}
+-            onSelect={(k) => {
+-              if (checkedOut) return
+-              if (k === "invoice") return
+-              flow.goTo(k)
+-            }}
+-          />
++        <div className="space-y-2.5">
++          {/* SR: what the desk wants beside the bill */}
++          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-sm">
++            <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5">
++              {extras?.agreed_rate ? <span><span className="text-zinc-500">{t("Agreed rate")}: </span><b>{fmt(extras.agreed_rate)}</b>{extras.tax_mode ? ` ${extras.tax_mode === "Included" ? t("incl. tax") : t("excl. tax")}` : ""}</span> : null}
++              <span><span className="text-zinc-500">{t("Paid so far")}: </span>{fmt(ctx.totals.paid)}</span>
++              {extras?.gst_number ? <span><span className="text-zinc-500">GST: </span>{extras.gst_number}</span> : null}
++            </div>
++            {extras?.internal_remarks && <p className="mt-0.5 text-xs text-zinc-600"><b>{t("Internal remarks")}: </b>{extras.internal_remarks}</p>}
++            {openRequests.length > 0 && (
++              <p className="mt-0.5 text-xs text-amber-800"><b>{t("Open requests")}: </b>{openRequests.map((x) => `${x.kind ?? x.department}${x.due_at ? " " + x.due_at.slice(11, 16) : ""}: ${x.instruction}`).join(" · ")}</p>
++            )}
++          </div>
+ 
+           {ctx.sop.next_tip && !checkedOut && (
+             <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+@@ -779,8 +813,66 @@
+             </div>
+           )}
+ 
+-          {current === "review" && (
+-            <div className="space-y-4">
++          {show("early") && early && (
++            <Section title={t("Leaving early")} tone={early.applied ? "ok" : "warn"}>
++              {early.applied ? (
++                <p className="text-sm text-zinc-700">
++                  {t("The stay now ends {date} (booked to {booked}).", {
++                    date: early.new_check_out, booked: early.booked_check_out })}
++                  {early.reason ? ` ${early.reason}` : ""}
++                </p>
++              ) : (
++                <div className="space-y-3 text-sm text-zinc-700">
++                  <p className="font-medium text-zinc-900">
++                    {t("Leaving early: {n} nights unused", { n: early.unused_nights ?? 0 })}
++                  </p>
++                  <p>
++                    {t("Booked to {booked}. Shortening ends the stay {date}: only the nights stayed are billed, and the room goes back on sale.", {
++                      booked: early.booked_check_out, date: early.new_check_out })}
++                  </p>
++                  <label className="block text-xs">
++                    <span className="mb-1 block text-zinc-500">
++                      {t("Charge for the unused nights")}
++                      {!early.can_override && ` · ${t("property policy")}`}
++                    </span>
++                    <select className={inputCls} value={earlyFee || early.policy}
++                      disabled={!early.can_override}
++                      onChange={(e) => setEarlyFee(e.target.value as EarlyFee)}>
++                      {EARLY_FEES.map((f) => (
++                        <option key={f} value={f}>
++                          {t(f === "None" ? "No charge" : f === "One Night" ? "One night" : "All unused nights")}
++                          {` (${fmt(early.fees?.[f] ?? 0)})`}
++                          {f === early.policy ? ` · ${t("policy")}` : ""}
++                        </option>
++                      ))}
++                    </select>
++                    {early.can_override && earlyFee && earlyFee !== early.policy && (
++                      <span className="mt-1 block text-amber-700">
++                        {t("Differs from the property policy: the reason below is logged.")}
++                      </span>
++                    )}
++                  </label>
++                  <label className="block text-xs">
++                    <span className="mb-1 block text-zinc-500">{t("Reason")}</span>
++                    <input className={inputCls} value={earlyReason}
++                      placeholder={t("Flight changed, family emergency…")}
++                      onChange={(e) => setEarlyReason(e.target.value)} />
++                  </label>
++                  <Button disabled={busy || !earlyReason.trim()} onClick={() => void shortenStay()}>
++                    {t("Shorten the stay")}
++                  </Button>
++                  {!earlyProblems.length && (
++                    <p className="text-xs text-zinc-500">
++                      {t("Or skip: every booked night stays on the bill.")}
++                    </p>
++                  )}
++                </div>
++              )}
++            </Section>
++          )}
++
++          {show("review") && (
++            <div className="space-y-2.5">
+               <Problems items={reviewProblems} folioLink={folioLink} />
+               {ctx.notices.length > 0 && (
+                 <ul className="space-y-1 rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
+@@ -853,7 +945,9 @@
+               {ctx.bill_split && (ctx.bill_split.will_post > EPS
+                 || ctx.bill_split.pending_not_on_folio > EPS
+                 || Math.abs(ctx.bill_split.at_checkout - ctx.bill_split.on_folio_now) > EPS) && (
+-                <Section title={t("Why this total")} tone="warn">
++                <details className="rounded-xl border border-amber-200 bg-amber-50/60 p-2.5 text-sm">
++                  <summary className="cursor-pointer font-semibold text-zinc-800">{t("Why this total")} · {fmt(ctx.bill_split.at_checkout)}</summary>
++                  <div className="mt-2">
+                   <p className="mb-2 text-sm text-zinc-700">
+                     {t("Folio View shows what is posted today. Check-out uses the full stay once remaining nights are posted.")}
+                   </p>
+@@ -911,7 +1005,8 @@
+                       ))}
+                     </ul>
+                   )}
+-                </Section>
++                  </div>
++                </details>
+               )}
+ 
+               <Section title={t("Stay summary")}>
+@@ -1005,6 +1100,9 @@
+                 </Section>
+               )}
+ 
++              <details className="rounded-xl border border-zinc-200 p-2.5">
++                <summary className="cursor-pointer text-sm font-semibold text-zinc-800">{t("Charges")} · {fmt(ctx.totals.charges)}</summary>
++                <div className="mt-2 space-y-2">
+               {GROUP_ORDER.filter((g) => ctx.groups[g]).map((g) => {
+                 const grp = ctx.groups[g]
+                 return (
+@@ -1034,6 +1132,8 @@
+                   </Section>
+                 )
+               })}
++                </div>
++              </details>
+ 
+               <ul className="space-y-1 text-xs text-zinc-500">
+                 {ctx.folios.map((f) => (
+@@ -1064,65 +1164,7 @@
+             </div>
+           )}
+ 
+-          {current === "early" && early && (
+-            <Section title={t("Leaving early")} tone={early.applied ? "ok" : "warn"}>
+-              {early.applied ? (
+-                <p className="text-sm text-zinc-700">
+-                  {t("The stay now ends {date} (booked to {booked}).", {
+-                    date: early.new_check_out, booked: early.booked_check_out })}
+-                  {early.reason ? ` ${early.reason}` : ""}
+-                </p>
+-              ) : (
+-                <div className="space-y-3 text-sm text-zinc-700">
+-                  <p className="font-medium text-zinc-900">
+-                    {t("Leaving early: {n} nights unused", { n: early.unused_nights ?? 0 })}
+-                  </p>
+-                  <p>
+-                    {t("Booked to {booked}. Shortening ends the stay {date}: only the nights stayed are billed, and the room goes back on sale.", {
+-                      booked: early.booked_check_out, date: early.new_check_out })}
+-                  </p>
+-                  <label className="block text-xs">
+-                    <span className="mb-1 block text-zinc-500">
+-                      {t("Charge for the unused nights")}
+-                      {!early.can_override && ` · ${t("property policy")}`}
+-                    </span>
+-                    <select className={inputCls} value={earlyFee || early.policy}
+-                      disabled={!early.can_override}
+-                      onChange={(e) => setEarlyFee(e.target.value as EarlyFee)}>
+-                      {EARLY_FEES.map((f) => (
+-                        <option key={f} value={f}>
+-                          {t(f === "None" ? "No charge" : f === "One Night" ? "One night" : "All unused nights")}
+-                          {` (${fmt(early.fees?.[f] ?? 0)})`}
+-                          {f === early.policy ? ` · ${t("policy")}` : ""}
+-                        </option>
+-                      ))}
+-                    </select>
+-                    {early.can_override && earlyFee && earlyFee !== early.policy && (
+-                      <span className="mt-1 block text-amber-700">
+-                        {t("Differs from the property policy: the reason below is logged.")}
+-                      </span>
+-                    )}
+-                  </label>
+-                  <label className="block text-xs">
+-                    <span className="mb-1 block text-zinc-500">{t("Reason")}</span>
+-                    <input className={inputCls} value={earlyReason}
+-                      placeholder={t("Flight changed, family emergency…")}
+-                      onChange={(e) => setEarlyReason(e.target.value)} />
+-                  </label>
+-                  <Button disabled={busy || !earlyReason.trim()} onClick={() => void shortenStay()}>
+-                    {t("Shorten the stay")}
+-                  </Button>
+-                  {!earlyProblems.length && (
+-                    <p className="text-xs text-zinc-500">
+-                      {t("Or skip: every booked night stays on the bill.")}
+-                    </p>
+-                  )}
+-                </div>
+-              )}
+-            </Section>
+-          )}
+-
+-          {current === "late" && ctx.late_checkout && (
++          {show("late") && ctx.late_checkout && (
+             <div className="space-y-4">
+               <Section title={t("Late check-out")} tone="warn">
+                 <p className="text-sm text-zinc-700">
+@@ -1167,7 +1209,7 @@
+             </div>
+           )}
+ 
+-          {current === "company" && (
++          {show("company") && (
+             <div className="space-y-4">
+               <Problems items={blockersFor("company")} />
+               <Section title={t("What the company pays")} tone="info">
+@@ -1223,20 +1265,11 @@
+                   onChange={(e) => setCompanyOk(e.target.checked)} />
+                 {t("I confirmed with the guest that the company pays this part of the bill.")}
+               </label>
+-              {inHouse && (changingCompany ? (
+-                <ChangeCompany reservation={props.reservation} current={ctx.reservation.company}
+-                  onCancel={() => setChangingCompany(false)}
+-                  onDone={() => { setChangingCompany(false); setCompanyOk(false); void load() }} />
+-              ) : (
+-                <Button variant="outline" onClick={() => setChangingCompany(true)}>
+-                  {t("Change company")}
+-                </Button>
+-              ))}
+             </div>
+           )}
+ 
+-          {current === "settle" && (
+-            <div className="space-y-4">
++          {show("settle") && (
++            <div className="space-y-2.5">
+               <Problems items={settleProblems.filter((b) => !(b.code === "till_closed" && ctx.till.can_open))}
+                 folioLink={folioLink} />
+               {(ctx.collect.length > 0 || ctx.refunds.length > 0) && (
+@@ -1395,7 +1428,7 @@
+             </div>
+           )}
+ 
+-          {current === "guest" && (
++          {show("guest") && (
+             <div className="space-y-3">
+               <div className="flex flex-wrap items-center justify-between gap-2">
+                 <p className="text-sm text-zinc-600">
+@@ -1453,27 +1486,10 @@
+             </div>
+           )}
+ 
+-          {current === "confirm" && (
+-            <div className="space-y-4">
++          {show("confirm") && (
++            <div className="space-y-2.5">
+               <Problems items={ctx.blockers.filter((b) => !["owed", "refund", "credit_blocked"].includes(b.code))}
+                 folioLink={folioLink} />
+-              <Section title={t("Ready to check out")}>
+-                <ul className="space-y-1 text-sm text-zinc-700">
+-                  <li>
+-                    {r.guest_name}
+-                    {r.room_number ? ` · ${t("Room {n}", { n: r.room_number })}` : ""}
+-                  </li>
+-                  <li>{t("Guest's balance")}: {fmt(ctx.totals.owed - ctx.totals.refund_due)}</li>
+-                  {ctx.totals.to_city_ledger > EPS && (
+-                    <li className="text-sky-800">
+-                      {t("{amount} moves to the company's account.", { amount: fmt(ctx.totals.to_city_ledger) })}
+-                    </li>
+-                  )}
+-                </ul>
+-              </Section>
+-              {!ctx.settled && (
+-                <p className="text-sm text-rose-700">{t("Settle the guest's bill first (Payment step).")}</p>
+-              )}
+               {ctx.pending_bills.some((b) => b.billable) && (
+                 <Section title={t("Still not on the bill")} tone="warn">
+                   <ul className="space-y-1 text-sm text-zinc-700">
+@@ -1485,7 +1501,7 @@
+                     ))}
+                   </ul>
+                   <p className="mt-2 text-xs text-amber-800">
+-                    {t("Check-out waits for these. Go back to the Bill step and post them to the room, or settle them at the outlet.")}
++                    {t("Check-out waits for these. Post them to the room above, or settle them at the outlet.")}
+                   </p>
+                 </Section>
+               )}
+@@ -1512,14 +1528,11 @@
+                   </ul>
+                 </Section>
+               )}
+-              <p className="text-xs text-zinc-500">
+-                {t("Checking out frees the room for housekeeping and records who checked the guest out.")}
+-              </p>
+             </div>
+           )}
+ 
+-          {current === "invoice" && (
+-            <div className="space-y-4">
++          {show("invoice") && (
++            <div className="space-y-2.5">
+               {checkedOut ? (
+                 <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                   <Check className="me-1 inline size-4" aria-hidden />
