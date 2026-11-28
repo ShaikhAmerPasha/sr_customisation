@@ -1,0 +1,532 @@
+--- a/frontend/src/components/CheckInGuests.tsx
++++ b/frontend/src/components/CheckInGuests.tsx
+@@ -6,7 +6,7 @@
+     details, typed or read by a scanner (IdScan). A child is kept by name
+     and age only, unless the country's register needs their ID. */
+ 
+-import { useState } from "react"
++import { useEffect, useState } from "react"
+ import { Camera, Check, IdCard, Loader2, ScanLine, UserRound } from "lucide-react"
+ import { call } from "../lib/api"
+ import { serverError } from "../lib/resource"
+@@ -66,7 +66,7 @@
+ type Shot = { who: "main" } | { who: number; kind: "id" | "photo" }
+ 
+ export default function CheckInGuests({ reservation, guest, guestName, guestPhone, onlineCheckIn, guestHasPhoto,
+-  adults, children, occupants, idTypes, onChanged, onMainRead: fillMain }: {
++  adults, children, occupants, idTypes, onChanged, onMainRead: fillMain, feed }: {
+   reservation: string
+   guest: string | null
+   guestName: string
+@@ -80,6 +80,8 @@
+   onChanged: () => void
+   /** a scan of the main guest's ID fills the details form; it saves with it */
+   onMainRead: (r: IdRead) => void
++  /** SR: a card the ID camera read, for the desk-confirmed guest `row` (0 = Guest 2) */
++  feed?: { seq: number; row: number; read: IdRead; image: string } | null
+ }) {
+   const { t } = useT()
+   const loc = useLocale()
+@@ -116,7 +118,8 @@
+   }
+ 
+   /** Save the register; hands back the saved rows' ids in card order. */
+-  async function save(): Promise<(string | undefined)[]> {
++  async function save(src: Draft[] = rows): Promise<(string | undefined)[]> {
++    const rows = src
+     const named = rows.filter((d) => d.full_name.trim())
+     const out = await call<{ rows: { row: string }[] }>("kamra.api.update_occupants", {
+       reservation,
+@@ -171,6 +174,31 @@
+     })
+   }
+ 
++  // SR: the ID camera read a card for one of these guests: fill the card, save, attach the picture
++  useEffect(() => {
++    if (!feed) return
++    const f = feed
++    const patched = rows.map((d, j) => j !== f.row ? d : {
++      ...d,
++      full_name: d.full_name || f.read.full_name,
++      age: f.read.age != null ? String(f.read.age) : d.age,
++      gender: f.read.gender ?? d.gender,
++      nationality: f.read.nationality ?? d.nationality,
++      id_type: f.read.id_type, id_number: f.read.id_number,
++    })
++    setRows(patched)
++    void busyDo(async () => {
++      const ids = await save(patched)
++      const row = ids[f.row]
++      if (!row) throw new Error(t("The card has no name. Type the guest's name first."))
++      await call("kamra.api.upload_occupant_id", { reservation, row, image: f.image, kind: "id" })
++      set(f.row, { has_id: true })
++      setDirty(false)
++      onChanged()
++    })
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [feed?.seq])
++
+   const total = 1 + rows.length
+ 
+   return (
+--- a/frontend/src/components/SrCheckIn.tsx
++++ b/frontend/src/components/SrCheckIn.tsx
+@@ -1,5 +1,5 @@
+-import { useCallback, useEffect, useState } from "react"
+-import { CircleCheck, KeyRound, Loader2, Printer, Star } from "lucide-react"
++import { useCallback, useEffect, useRef, useState } from "react"
++import { CircleCheck, KeyRound, Loader2, Printer, ScanLine, Star } from "lucide-react"
+ import { amendStayPreview, call, type RepricePreview } from "../lib/api"
+ import { serverError } from "../lib/resource"
+ import { toFullPath } from "../lib/routing"
+@@ -11,6 +11,7 @@
+ import { Sheet } from "./ui/sheet"
+ import { IdDocumentField } from "./IdDocumentField"
+ import CheckInGuests from "./CheckInGuests"
++import SrIdCamera, { type ScanGuest, type ScanRead } from "./SrIdCamera"
+ import { SignaturePad } from "./SignaturePad"
+ import DepositPanel from "./DepositPanel"
+ import RoomChangeDialog from "./RoomChangeDialog"
+@@ -86,6 +87,8 @@
+     visa_type: "", visa_number: "", visa_expiry_date: "",
+   })
+   const [dirty, setDirty] = useState(false)
++  const dirtyRef = useRef(false)
++  dirtyRef.current = dirty
+   const [scanned, setScanned] = useState<import("./IdScan").IdRead | null>(null)
+   const [payer, setPayer] = useState("")
+   const [room, setRoom] = useState("")
+@@ -96,13 +99,16 @@
+   const [signing, setSigning] = useState(false)
+   const [advance, setAdvance] = useState(false)
+   const [early, setEarly] = useState<RepricePreview | null>(null)
++  const [scanOpen, setScanOpen] = useState(false)
++  const [feed, setFeed] = useState<{ seq: number; row: number; read: ScanRead; image: string } | null>(null)
+ 
+   const load = useCallback(async () => {
+     try {
+       const f = await call<Flow>("kamra.checkin.checkin_flow", { reservation: props.reservation })
+       setFlow(f)
+       setError(null)
+-      setDetails((d) => ({
++      // keep what the desk typed or a scan filled in, until it is saved
++      setDetails((d) => dirtyRef.current ? d : ({
+         phone: f.guest.phone ?? "",
+         email: f.guest.email ?? "",
+         nationality: f.guest.nationality ?? "",
+@@ -153,6 +159,39 @@
+     setDirty(true)
+   }
+ 
++  const scanGuests: ScanGuest[] = flow
++    ? [
++        { key: "main", label: flow.guest.full_name || t("Main guest"), name: flow.guest.full_name, hasId: flow.guest.id_on_file },
++        ...Array.from(
++          { length: Math.max(flow.ids.occupants.length, (flow.reservation.adults || 1) + (flow.reservation.children || 0) - 1) },
++          (_, i) => ({
++            key: i as number,
++            label: flow.ids.occupants[i]?.full_name || t("Guest {n}", { n: i + 2 }),
++            name: flow.ids.occupants[i]?.full_name ?? "",
++            hasId: !!flow.ids.occupants[i]?.has_id,
++          }),
++        ),
++      ]
++    : []
++
++  /** The desk confirmed whose card it is: fill that guest and attach the photo to them. */
++  async function assignScan(read: ScanRead, image: string, key: ScanGuest["key"]) {
++    if (key === "main") {
++      setDetails((d) => ({
++        ...d,
++        id_type: read.id_type || d.id_type,
++        id_number: read.id_number || d.id_number,
++        nationality: read.nationality ?? d.nationality,
++      }))
++      setScanned(read)
++      setDirty(true)
++      await call("kamra.api.upload_id_document", { reservation: props.reservation, data: image })
++      await load()
++    } else {
++      setFeed((f) => ({ seq: (f?.seq ?? 0) + 1, row: key, read, image }))
++    }
++  }
++
+   async function checkIn() {
+     if (!flow || !r) return
+     setBusy(true)
+@@ -345,12 +384,26 @@
+             <div className="space-y-3 lg:col-span-3">
+               <Card
+                 title="Guest and ID"
+-                right={flow.guest.id_status === "expired"
+-                  ? <Badge tone="rose">{t("Expired {date}", { date: flow.guest.id_expiry_date ?? "" })}</Badge>
+-                  : flow.guest.id_on_file || flow.guest.id_number
+-                    ? <Badge tone="brand">{t("ID on file")}</Badge>
+-                    : <Badge tone="rose">{t("ID missing")}</Badge>}
++                right={
++                  <span className="flex items-center gap-2">
++                    {flow.guest.id_status === "expired"
++                      ? <Badge tone="rose">{t("Expired {date}", { date: flow.guest.id_expiry_date ?? "" })}</Badge>
++                      : flow.guest.id_on_file || flow.guest.id_number
++                        ? <Badge tone="brand">{t("ID on file")}</Badge>
++                        : <Badge tone="rose">{t("ID missing")}</Badge>}
++                    {!scanOpen && (
++                      <Button variant="outline" className="px-2 py-1 text-xs" onClick={() => setScanOpen(true)}>
++                        <ScanLine className="size-3.5" />{t("Scan ID with camera")}
++                      </Button>
++                    )}
++                  </span>
++                }
+               >
++                {scanOpen && (
++                  <div className="mb-2">
++                    <SrIdCamera guests={scanGuests} onAssign={assignScan} onClose={() => setScanOpen(false)} />
++                  </div>
++                )}
+                 <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                   <Field label="Phone"><input className={inputCls} type="tel" value={details.phone} onChange={(e) => set("phone", e.target.value)} /></Field>
+                   <Field label="Email"><input className={inputCls} type="email" value={details.email} onChange={(e) => set("email", e.target.value)} /></Field>
+@@ -411,6 +464,7 @@
+                     occupants={flow.ids.occupants}
+                     idTypes={flow.vocabulary.id_types}
+                     onChanged={load}
++                    feed={feed}
+                     onMainRead={(read) => {
+                       setDetails((d) => ({
+                         ...d,
+--- /dev/null
++++ b/frontend/src/components/SrIdCamera.tsx
+@@ -0,0 +1,333 @@
++import { useCallback, useEffect, useRef, useState } from "react"
++import { Camera, Check, Loader2, Upload, X } from "lucide-react"
++import { call, getCurrentProperty } from "../lib/api"
++import { serverError } from "../lib/resource"
++import { useT } from "../lib/i18n"
++import { cn } from "../lib/utils"
++import { Button } from "./ui/button"
++import type { IdRead } from "./IdScan"
++
++/* ID camera for the check-in screen (sr_customisation).
++
++   The desk camera stays on only while this panel is open. The browser watches the picture for a card
++   held still, then takes ONE photo and sends it to our own server (sr_customisation.id_reader), which reads
++   it with OCR. Nothing leaves the server and no frames are kept: the live picture lives in the browser's
++   memory only. The desk then says whose card it is; only then is the photo attached to that guest. */
++
++export type ScanRead = IdRead & { number_ok?: boolean; warnings?: string[]; pincode?: string }
++
++export interface ScanGuest {
++  key: "main" | number
++  /** shown on the button */
++  label: string
++  /** the name the booking has for this person ("" when not entered yet) */
++  name: string
++  hasId: boolean
++}
++
++interface Pending {
++  id: number
++  read: ScanRead
++  image: string
++  pick: ScanGuest["key"]
++}
++
++const squash = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "")
++
++function dice(a: string, b: string): number {
++  if (a.length < 2 || b.length < 2) return a === b ? 1 : 0
++  const grams = (s: string) => {
++    const m = new Map<string, number>()
++    for (let i = 0; i < s.length - 1; i++) m.set(s.slice(i, i + 2), (m.get(s.slice(i, i + 2)) ?? 0) + 1)
++    return m
++  }
++  const ga = grams(a), gb = grams(b)
++  let hit = 0
++  ga.forEach((v, k) => { hit += Math.min(v, gb.get(k) ?? 0) })
++  return (2 * hit) / (a.length + b.length - 2)
++}
++
++/** How well the card's name fits a name on the booking (0..1). Spaces and word order do not matter. */
++export function nameScore(card: string, booked: string): number {
++  const a = squash(card), b = squash(booked)
++  if (!a || !b) return 0
++  if (a === b || (Math.min(a.length, b.length) >= 5 && (a.includes(b) || b.includes(a)))) return 1
++  const tokens = (s: string) => s.toLowerCase().split(/[^a-z]+/).filter((x) => x.length > 1).sort().join("")
++  return Math.max(dice(a, b), dice(tokens(card), tokens(booked)))
++}
++
++/** What the camera sees: edge density in the middle of the picture (a printed card is full of text edges)
++ *  and how much it moved since the last look. No AI and no library: plain pixels. */
++function analyse(img: ImageData, prev: Uint8ClampedArray | null) {
++  const { data, width: w, height: h } = img
++  const g = new Uint8ClampedArray(w * h)
++  for (let i = 0; i < g.length; i++) g[i] = (data[4 * i] * 77 + data[4 * i + 1] * 150 + data[4 * i + 2] * 29) >> 8
++  let edges = 0, n = 0, diff = 0
++  for (let y = Math.floor(h * 0.15); y < Math.floor(h * 0.85); y++) {
++    for (let x = Math.floor(w * 0.15); x < Math.floor(w * 0.85); x++) {
++      const i = y * w + x
++      if (Math.abs(g[i + 1] - g[i - 1]) + Math.abs(g[i + w] - g[i - w]) > 48) edges++
++      if (prev) diff += Math.abs(g[i] - prev[i])
++      n++
++    }
++  }
++  return { edge: edges / n, diff: prev ? diff / n : 99, g }
++}
++
++export const SR_SCAN_TUNING = { present: 0.06, empty: 0.035, still: 4, frames: 5 }
++
++async function downscale(file: File): Promise<string> {
++  const bmp = await createImageBitmap(file)
++  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height))
++  const c = document.createElement("canvas")
++  c.width = Math.round(bmp.width * k)
++  c.height = Math.round(bmp.height * k)
++  c.getContext("2d")?.drawImage(bmp, 0, 0, c.width, c.height)
++  bmp.close?.()
++  return c.toDataURL("image/jpeg", 0.85)
++}
++
++const fmtNumber = (r: ScanRead) =>
++  r.id_type === "Aadhaar" && /^\d{12}$/.test(r.id_number) ? r.id_number.replace(/(\d{4})(?=\d)/g, "$1 ") : r.id_number
++
++export default function SrIdCamera(props: {
++  guests: ScanGuest[]
++  onAssign: (read: ScanRead, image: string, key: ScanGuest["key"]) => Promise<void> | void
++  onClose: () => void
++}) {
++  const { t } = useT()
++  const video = useRef<HTMLVideoElement>(null)
++  const small = useRef<HTMLCanvasElement | null>(null)
++  const fileRef = useRef<HTMLInputElement>(null)
++  const stream = useRef<MediaStream | null>(null)
++  const phase = useRef<"ready" | "reading" | "idle">("ready")
++  const stable = useRef(0)
++  const prev = useRef<Uint8ClampedArray | null>(null)
++  const nextId = useRef(1)
++  const seen = useRef<Map<string, string>>(new Map())
++  const [status, setStatus] = useState(t("Starting the camera…"))
++  const [cameraError, setCameraError] = useState<string | null>(null)
++  const [error, setError] = useState<string | null>(null)
++  const [pending, setPending] = useState<Pending[]>([])
++  const [assigned, setAssigned] = useState<string[]>([])
++  const [busy, setBusy] = useState(false)
++
++  const assignedKeys = useRef<Set<ScanGuest["key"]>>(new Set())
++  const guessKey = useCallback((read: ScanRead): ScanGuest["key"] => {
++    let best: ScanGuest["key"] | null = null, bestScore = 0
++    for (const g of props.guests) {
++      const s = g.name ? nameScore(read.full_name, g.name) : 0
++      if (s > bestScore) { best = g.key; bestScore = s }
++    }
++    if (best !== null && bestScore >= 0.75) return best
++    // no name fits: the first person still without an ID, the main guest first
++    return (props.guests.find((g) => !g.hasId && !assignedKeys.current.has(g.key)) ?? props.guests[0]).key
++  }, [props.guests])
++  const process = useCallback(async (image: string) => {
++    phase.current = "reading"
++    setBusy(true)
++    setError(null)
++    setStatus(t("Reading the card…"))
++    try {
++      const read = await call<ScanRead>("sr_customisation.id_reader.read_id_image", {
++        property: getCurrentProperty(), image,
++      })
++      const dup = seen.current.get(`${read.id_type}:${read.id_number}`)
++      if (dup) {
++        setError(t("This card was already scanned for {name}.", { name: dup }))
++      } else {
++        setPending((p) => [...p, { id: nextId.current++, read, image, pick: guessKey(read) }])
++      }
++    } catch (e) {
++      setError(serverError(e))
++    } finally {
++      setBusy(false)
++      phase.current = "idle" // wait until the card is taken away before looking again
++      stable.current = 0
++      setStatus(t("Take the card away, then show the next one."))
++    }
++  }, [guessKey, t])
++
++  const capture = useCallback(() => {
++    const v = video.current
++    if (!v || !v.videoWidth || phase.current === "reading") return
++    const k = Math.min(1, 1600 / v.videoWidth)
++    const c = document.createElement("canvas")
++    c.width = Math.round(v.videoWidth * k)
++    c.height = Math.round(v.videoHeight * k)
++    c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height)
++    void process(c.toDataURL("image/jpeg", 0.85))
++  }, [process])
++
++  // camera on while this panel is open; always off when it closes
++  useEffect(() => {
++    let timer: number | undefined
++    let live = true
++    ;(async () => {
++      if (!navigator.mediaDevices?.getUserMedia) {
++        setCameraError(t("This browser cannot use the camera here (it needs https)."))
++        return
++      }
++      try {
++        const s = await navigator.mediaDevices.getUserMedia({
++          video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" },
++        })
++        if (!live) { s.getTracks().forEach((x) => x.stop()); return }
++        stream.current = s
++        const v = video.current
++        if (!v) return
++        v.srcObject = s
++        await v.play()
++        setStatus(t("Show the ID card to the camera."))
++        small.current = document.createElement("canvas")
++        small.current.width = 320
++        small.current.height = 180
++        timer = window.setInterval(() => {
++          const c = small.current, vv = video.current
++          if (!c || !vv || !vv.videoWidth) return
++          const ctx = c.getContext("2d", { willReadFrequently: true })
++          if (!ctx) return
++          ctx.drawImage(vv, 0, 0, c.width, c.height)
++          const a = analyse(ctx.getImageData(0, 0, c.width, c.height), prev.current)
++          prev.current = a.g
++          const T = SR_SCAN_TUNING
++          if (phase.current === "idle") {
++            if (a.edge < T.empty) { phase.current = "ready"; setStatus(t("Show the ID card to the camera.")) }
++          } else if (phase.current === "ready") {
++            if (a.edge > T.present && a.diff < T.still) {
++              stable.current++
++              setStatus(t("Hold still…"))
++              if (stable.current >= T.frames) { stable.current = 0; capture() }
++            } else {
++              stable.current = 0
++              setStatus(t("Show the ID card to the camera."))
++            }
++          }
++        }, 250)
++      } catch (e) {
++        setCameraError(
++          (e as Error).name === "NotAllowedError"
++            ? t("The camera is blocked. Allow it in the browser, or use Upload a photo.")
++            : t("No camera found. Use Upload a photo."),
++        )
++      }
++    })()
++    return () => {
++      live = false
++      if (timer) window.clearInterval(timer)
++      stream.current?.getTracks().forEach((x) => x.stop())
++      stream.current = null
++    }
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [])
++
++  async function confirm(p: Pending) {
++    const who = props.guests.find((g) => g.key === p.pick)
++    setBusy(true)
++    setError(null)
++    try {
++      await props.onAssign(p.read, p.image, p.pick)
++      seen.current.set(`${p.read.id_type}:${p.read.id_number}`, who?.name || who?.label || "")
++      assignedKeys.current.add(p.pick)
++      setAssigned((a) => [...a, `${who?.name || who?.label}: ${p.read.id_type}`])
++      setPending((x) => x.filter((y) => y.id !== p.id))
++    } catch (e) {
++      setError(serverError(e))
++    } finally {
++      setBusy(false)
++    }
++  }
++
++  const cur = pending[0]
++  const flagged = (f: string) => !!cur?.read.warnings?.includes(f)
++
++  return (
++    <div className="space-y-2 rounded-lg border border-brand-200 bg-brand-50/40 p-2">
++      <div className="flex items-center gap-2">
++        <Camera className="size-4 text-brand-700" aria-hidden />
++        <span className="text-xs font-semibold uppercase tracking-wide text-brand-800">{t("ID camera")}</span>
++        <span className="min-w-0 flex-1 truncate text-xs text-zinc-600">{cameraError ?? status}</span>
++        <input ref={fileRef} type="file" accept="image/*" className="hidden"
++          onChange={async (e) => {
++            const f = e.target.files?.[0]
++            if (f) void process(await downscale(f))
++            e.target.value = ""
++          }} />
++        <Button variant="outline" className="px-2 py-1 text-xs" disabled={busy} onClick={() => fileRef.current?.click()}>
++          <Upload className="size-3.5" />{t("Upload a photo")}
++        </Button>
++        {!cameraError && (
++          <Button variant="outline" className="px-2 py-1 text-xs" disabled={busy} onClick={capture}>
++            {t("Capture now")}
++          </Button>
++        )}
++        <Button variant="ghost" className="px-1.5 py-1" aria-label={t("Close")} onClick={props.onClose}>
++          <X className="size-4" />
++        </Button>
++      </div>
++
++      <div className="flex flex-wrap items-start gap-3">
++        {!cameraError && (
++          <video ref={video} muted playsInline
++            className="h-36 w-64 rounded-md bg-black object-cover" />
++        )}
++
++        {cur && (
++          <div className="min-w-0 flex-1 space-y-1.5 rounded-md border border-zinc-200 bg-white p-2 text-sm">
++            <div className="flex gap-2">
++              <img src={cur.image} alt="" className="h-16 w-24 shrink-0 rounded border border-zinc-200 object-cover" />
++              <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-3 text-xs">
++                <div><dt className="text-zinc-400">{t("Card")}</dt><dd className="font-semibold">{t(cur.read.id_type)}</dd></div>
++                <div>
++                  <dt className="text-zinc-400">{t("Number")}</dt>
++                  <dd className={cn("font-semibold tabular-nums", (flagged("id_number") || cur.read.number_ok === false) && "text-amber-700")}>
++                    {fmtNumber(cur.read)}
++                    {cur.read.number_ok === false && ` · ${t("check digits do not match")}`}
++                  </dd>
++                </div>
++                <div className="col-span-2">
++                  <dt className="text-zinc-400">{t("Name")}</dt>
++                  <dd className={cn("font-semibold", flagged("full_name") && "text-amber-700")}>
++                    {cur.read.full_name || t("not read")}
++                    {flagged("full_name") && ` · ${t("check the name")}`}
++                  </dd>
++                </div>
++                {cur.read.date_of_birth && <div><dt className="text-zinc-400">{t("Born")}</dt><dd>{cur.read.date_of_birth}</dd></div>}
++                {cur.read.address && <div className="col-span-2 truncate"><dt className="text-zinc-400">{t("Address")}</dt><dd className={cn("truncate", flagged("address") && "text-amber-700")}>{cur.read.address}</dd></div>}
++              </dl>
++            </div>
++            <p className="text-xs font-medium text-zinc-700">
++              {t("Whose card is this?")}
++              {pending.length > 1 && <span className="ms-2 text-zinc-400">{t("{n} more waiting", { n: pending.length - 1 })}</span>}
++            </p>
++            <div className="flex flex-wrap gap-1.5">
++              {props.guests.map((g) => (
++                <button key={String(g.key)} type="button" aria-pressed={cur.pick === g.key}
++                  onClick={() => setPending((p) => p.map((x) => (x.id === cur.id ? { ...x, pick: g.key } : x)))}
++                  className={cn("rounded-md border px-2 py-1 text-xs",
++                    cur.pick === g.key ? "border-brand-500 bg-brand-50 font-semibold text-brand-800" : "border-zinc-300 bg-white text-zinc-700")}>
++                  {g.label}{g.hasId || assignedKeys.current.has(g.key) ? " ✓" : ""}
++                </button>
++              ))}
++            </div>
++            <div className="flex gap-2">
++              <Button className="px-3 py-1 text-xs" disabled={busy} autoFocus onClick={() => void confirm(cur)}>
++                {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
++                {t("Yes, use it for {name}", { name: props.guests.find((g) => g.key === cur.pick)?.label ?? "" })}
++              </Button>
++              <Button variant="outline" className="px-3 py-1 text-xs" disabled={busy}
++                onClick={() => setPending((p) => p.filter((x) => x.id !== cur.id))}>
++                {t("Discard")}
++              </Button>
++            </div>
++          </div>
++        )}
++      </div>
++
++      {error && <p className="text-xs text-rose-700" role="alert">{error}</p>}
++      {assigned.length > 0 && (
++        <p className="text-xs text-emerald-800">{assigned.map((a) => `✓ ${a}`).join(" · ")}</p>
++      )}
++    </div>
++  )
++}
