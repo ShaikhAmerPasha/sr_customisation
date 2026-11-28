@@ -1,0 +1,108 @@
+--- a/frontend/src/components/SrCheckIn.tsx
++++ b/frontend/src/components/SrCheckIn.tsx
+@@ -153,7 +153,8 @@
+   const r = flow?.reservation
+   const assigned = flow?.room.room ?? null
+   const chosenRoom = room || assigned || ""
+-  const roomMissing = !!flow && !chosenRoom && !flow.room.entire_place
++  const inHouse = r?.status === "Checked In"
++  const roomMissing = !inHouse && !!flow && !chosenRoom && !flow.room.entire_place
+   const set = (k: keyof typeof details, v: string) => {
+     setDetails((d) => ({ ...d, [k]: v }))
+     setDirty(true)
+@@ -218,12 +219,11 @@
+         }))
+       }
+       const roomStep = flow.steps.find((s) => s.step_key === "assign_room")
+-      if (!flow.room.entire_place && (room || roomStep?.state !== "done")) {
++      if (!inHouse && !flow.room.entire_place && (room || roomStep?.state !== "done")) {
+         await call("kamra.checkin.assign_checkin_room", args({ room: room || undefined }))
+       }
+-      if (payer && payer !== flow.billing.payer) {
+-        await call("kamra.checkin.confirm_billing", args({ payer }))
+-      }
++      // always recorded, so "who pays" does not stay on the list of things left to do
++      if (payer) await call("kamra.checkin.confirm_billing", args({ payer }))
+       await call("kamra.checkin.set_room_charges", args({ allowed: allowCharges ? 1 : 0 }))
+       if (signature) await call("kamra.checkin.sign_registration_card", args({ signature }))
+       else if (onPaper) await call("kamra.checkin.sign_registration_card", args({ on_paper: 1 }))
+@@ -237,10 +237,13 @@
+           /* already recorded */
+         }
+       }
+-      const out = await call<{ room: string | null }>(
+-        "kamra.api.check_in",
+-        args(early ? { early_arrival: 1, confirm_price: early.needs_confirmation ? 1 : 0 } : {}),
+-      )
++      // a guest already in house only finishes the details; nothing to check in
++      const out = inHouse
++        ? { room: flow.room.room_number }
++        : await call<{ room: string | null }>(
++            "kamra.api.check_in",
++            args(early ? { early_arrival: 1, confirm_price: early.needs_confirmation ? 1 : 0 } : {}),
++          )
+       const picked = [...(flow.room.room ? [{ name: flow.room.room, room_number: flow.room.room_number ?? "" }] : []), ...flow.rooms]
+         .find((x) => x.name === chosenRoom)
+       setFinished({ room: picked?.room_number || flow.room.room_number || out.room })
+@@ -252,7 +255,7 @@
+     }
+   }
+ 
+-  const title = r ? t("Check in {name}", { name: r.guest_name }) : t("Check in")
++  const title = r ? (inHouse ? t("Finish check-in: {name}", { name: r.guest_name }) : t("Check in {name}", { name: r.guest_name })) : t("Check in")
+   const description = r
+     ? `${r.name} · ${flow?.room.room_type_name ?? ""} · ${r.check_in_date} → ${r.check_out_date} · ${tn(r.adults, "{n} adult", "{n} adults")}${r.children ? ` + ${r.children}` : ""}`
+     : undefined
+@@ -281,7 +284,7 @@
+         <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900">
+           <CircleCheck className="mt-0.5 size-6 shrink-0 text-emerald-600" aria-hidden />
+           <p className="text-lg font-semibold">
+-            {finished.room
++            {inHouse ? t("Details saved for {name}", { name: flow.reservation.guest_name }) : finished.room
+               ? t("{name} is checked in to room {room}", { name: flow.reservation.guest_name, room: finished.room })
+               : t("{name} is checked in", { name: flow.reservation.guest_name })}
+           </p>
+@@ -322,7 +325,9 @@
+           >
+             {busy
+               ? t("Saving…")
+-              : earlyTo
++              : inHouse
++                ? t("Save details")
++                : earlyTo
+                 ? t("Move arrival and check in")
+                 : roomMissing
+                   ? t("Pick a room first")
+@@ -370,6 +375,12 @@
+             )}
+           </div>
+ 
++          {inHouse && flow.pending_backfill.length > 0 && (
++            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
++              <b>{t("Still to do")}: </b>{flow.pending_backfill.map((p) => t(p.title)).join(" · ")}
++            </p>
++          )}
++
+           {earlyTo && early && (
+             <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+               {t("Booked to arrive {date}. Checking in now moves the arrival to {target}: {n} extra night(s), total {old} → {new}.", {
+@@ -485,7 +496,7 @@
+             <div className="space-y-3 lg:col-span-2">
+               <Card title="Room">
+                 <div className="flex items-center gap-2">
+-                  <select className={inputCls} value={chosenRoom} onChange={(e) => setRoom(e.target.value)} disabled={!!flow.room.entire_place}>
++                  <select className={inputCls} value={chosenRoom} onChange={(e) => setRoom(e.target.value)} disabled={!!flow.room.entire_place || inHouse}>
+                     {!chosenRoom && <option value="">{t("Choose…")}</option>}
+                     {roomOptions.map((x) => (
+                       <option key={x.name} value={x.name}>
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -382,7 +382,7 @@
+         {d.status === "Checked In" && (d.checkin_backfill?.length ?? 0) > 0 && (
+           <Button variant="outline" disabled={busy} onClick={() => setCheckingIn(true)}>
+             <TriangleAlert className="size-4 text-amber-600" />
+-            Finish check-in ({d.checkin_backfill.length})
++            Complete check-in details ({d.checkin_backfill.length})
+           </Button>
+         )}
+         {d.actions.can_no_show && (
