@@ -28,6 +28,7 @@ def check():
 	for name, args in {
 		"get_quote": {"property", "room_type", "check_in_date", "check_out_date", "meal_plan", "voucher_code"},
 		"create_booking": {"property", "room_type", "check_in_date", "check_out_date", "guest_name", "company"},
+		"create_group_booking": {"property", "group_name", "check_in_date", "check_out_date", "rooms", "guest_name", "group_type", "master_index", "master_pays"},
 		"walk_in": {"property", "room_type", "room", "check_out_date", "guest_name"},
 	}.items():
 		fn = getattr(api, name, None)

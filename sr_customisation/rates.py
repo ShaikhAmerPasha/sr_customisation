@@ -84,99 +84,139 @@ def rate_context(property, room_type, check_in_date, check_out_date, adults=2, c
 	}
 
 
-def _apply(kw: dict, extra: dict, enforce: bool):
-	"""Work out the agreed room price and check the discount policy. The agreed rate covers the
-	room and, when a meal plan is picked, the meal. Returns the audit values, or None without one."""
-	agreed = flt(extra.get("agreed_rate"))
-	if agreed <= 0:
-		return None
-	mode = extra.get("agreed_rate_tax_mode") or "Excluded"
+def _agreed_info(prop, rt, cin, cout, adults, children, meal_plan, company, agreed, mode):
+	"""Price one room's agreed rate. The agreed rate covers the room and, when a meal plan is
+	picked, the meal. Returns the audit values, including `shown`: the room price in the
+	property's own tax basis, which is what Reservation.agreed_rate holds."""
+	mode = mode or "Excluded"
 	if mode not in ("Included", "Excluded"):
 		frappe.throw(_("Agreed rate must be Included or Excluded of tax."))
-	prop, rt = kw["property"], kw["room_type"]
-	cin, cout = kw.get("check_in_date") or today(), kw.get("check_out_date")
 	nights = date_diff(cout, cin)
 	if nights < 1:
 		frappe.throw(_("An agreed rate needs an overnight stay."))
-	m_net, m_gross = _meal_per_night(prop, kw.get("meal_plan"), kw.get("adults", 2), kw.get("children", 0))
-	meal_in_mode = m_gross if mode == "Included" else m_net
-	room_typed = agreed - meal_in_mode
+	m_net, m_gross = _meal_per_night(prop, meal_plan, adults, children)
+	room_typed = agreed - (m_gross if mode == "Included" else m_net)
 	if room_typed <= 0:
 		frappe.throw(_("The agreed rate must be more than the meal plan, which it includes."))
 	net, shown = _convert(prop, rt, room_typed, mode)
-	sys_total, _q = _system_net_total(prop, rt, cin, cout, kw.get("adults", 2), kw.get("children", 0), kw.get("company"))
+	sys_total, _q = _system_net_total(prop, rt, cin, cout, adults, children, company)
 	sys_net = sys_total / nights + m_net
-	agreed_net = float(net) + m_net
-	pct = (1 - agreed_net / sys_net) * 100 if sys_net else 0
-	info = {"typed": agreed, "mode": mode, "meal": bool(m_net), "system_net": round(sys_net, 2),
-	        "discount_pct": round(pct, 2), "approver": None, "reason": None}
+	pct = (1 - (float(net) + m_net) / sys_net) * 100 if sys_net else 0
+	return {"typed": agreed, "mode": mode, "meal": bool(m_net), "system_net": round(sys_net, 2),
+	        "discount_pct": round(pct, 2), "shown": float(shown)}
+
+
+def _enforce(prop: str, infos: list, extra: dict):
+	"""The front desk policy for a booking: the largest discount among its rooms decides, and one
+	approver and reason cover them all. Returns (approver, reason) to record."""
 	approver = (extra.get("rate_approved_by") or "").strip()
 	reason = (extra.get("rate_discount_reason") or "").strip()
-	if enforce and pct > _limit(prop) + 1e-9 and not _exempt():
+	worst = max((i["discount_pct"] for i in infos), default=0)
+	if worst > _limit(prop) + 1e-9 and not _exempt():
 		if approver not in _approvers(prop):
 			frappe.throw(_("A discount of {0}% is above the {1}% front desk limit. Pick who approved it.")
-			             .format(round(pct, 1), _limit(prop)))
+			             .format(round(worst, 1), _limit(prop)))
 		if not reason:
-			frappe.throw(_("Give the reason for the {0}% discount.").format(round(pct, 1)))
-		info["approver"], info["reason"] = approver, reason
-	elif enforce:
-		info["approver"], info["reason"] = approver or None, reason or None
-	# Kamra prices a stay from Reservation.agreed_rate (it replaces the rate card, plan
-	# and package; the company's plan and a voucher stay compatible). The value is
-	# the room price in the property's own tax basis.
-	info["shown"] = float(shown)
-	frappe.flags.sr_agreed_rate = info["shown"]
-	return info
+			frappe.throw(_("Give the reason for the {0}% discount.").format(round(worst, 1)))
+	return approver or None, reason or None
+
+
+def _room_values(info, approver, reason, common):
+	"""The Reservation fields (and the audit comment) for one room with an agreed rate."""
+	from frappe.utils import fmt_money
+
+	text = _("Agreed rate {0} per night, tax {1}{2}, against system rate {3} before tax ({4}% below).").format(
+		fmt_money(info["typed"]), _(info["mode"].lower()), _(", meal included") if info["meal"] else "",
+		fmt_money(info["system_net"]), info["discount_pct"])
+	if approver:
+		text += " " + _("Approved by {0}: {1}").format(approver, reason or "-")
+	return {
+		"values": {"agreed_rate": info["shown"], "sr_system_rate": info["system_net"],
+		           "sr_rate_tax_mode": info["mode"], "sr_agreed_rate_typed": info["typed"],
+		           "sr_discount_percent": info["discount_pct"], "rate_approved_by": approver,
+		           "rate_discount_reason": reason, **common},
+		"comment": text,
+	}
+
+
+def _common(extra: dict) -> dict:
+	out = {}
+	if (extra.get("gst_number") or "").strip():
+		out["gst_number"] = extra["gst_number"].strip().upper()
+	if (extra.get("internal_remarks") or "").strip():
+		out["internal_remarks"] = extra["internal_remarks"].strip()
+	return out
+
+
+def _sig(room_type, meal_plan, adults, children):
+	return (room_type, meal_plan or "", int(adults or 0), int(children or 0))
 
 
 def inject_agreed_rate(doc, method=None):
-	"""Reservation.before_validate: a new booking made through our wrappers carries the agreed rate."""
-	v = frappe.flags.get("sr_agreed_rate")
-	if v and doc.is_new():
-		doc.agreed_rate = v
-
-
-def _save(res, info, extra, company=None):
-	name = (res or {}).get("reservation") if isinstance(res, dict) else None
-	if not name:
+	"""Reservation.before_validate: a new booking made through our wrappers takes its agreed rate,
+	GST number and remarks. A group names its rooms by type, meal plan and guests; each new
+	reservation takes the first unused entry that matches."""
+	plan = frappe.flags.get("sr_booking")
+	if not plan or not doc.is_new():
 		return
-	vals = {}
-	if info:
-		vals.update(sr_system_rate=info["system_net"], sr_rate_tax_mode=info["mode"],
-		            sr_agreed_rate_typed=info["typed"], sr_discount_percent=info["discount_pct"],
-		            rate_approved_by=info["approver"],
-		            rate_discount_reason=info["reason"])
-	gst = (extra.get("gst_number") or "").strip().upper()
-	if gst:
-		vals["gst_number"] = gst
-	if (extra.get("internal_remarks") or "").strip():
-		vals["internal_remarks"] = extra["internal_remarks"].strip()
-	if vals:
-		frappe.db.set_value("Reservation", name, vals, update_modified=False)
-	if info:
-		from frappe.utils import fmt_money
-
-		text = _("Agreed rate {0} per night, tax {1}{2}, against system rate {3} before tax ({4}% below).").format(
-			fmt_money(info["typed"]), _(info["mode"].lower()), _(", meal included") if info.get("meal") else "",
-			fmt_money(info["system_net"]), info["discount_pct"])
-		if info["approver"]:
-			text += " " + _("Approved by {0}: {1}").format(info["approver"], info["reason"] or "-")
-		frappe.get_doc("Reservation", name).add_comment("Comment", text)
+	entries = plan["rooms"]
+	sig = _sig(doc.room_type, doc.meal_plan, doc.adults, doc.children)
+	hit = next((i for i, e in enumerate(entries) if e["sig"] in (None, sig)), None)
+	if hit is not None:
+		e = entries.pop(hit)
+		doc.update(e["values"])
+		doc.flags.sr_comment = e["comment"]
+	elif plan["common"]:
+		doc.update(plan["common"])
 
 
-def _prepare(kw: dict, enforce: bool):
-	frappe.flags.sr_agreed_rate = None
-	kw.pop("cmd", None)  # Frappe puts the method path in the form dict
-	extra = {k: kw.pop(k, None) for k in _EXTRA}
-	if enforce and extra.get("new_company"):
+def add_comment_after_insert(doc, method=None):
+	text = doc.flags.get("sr_comment")
+	if text:
+		doc.add_comment("Comment", text)
+
+
+def _plan(rooms: list, common: dict):
+	frappe.flags.sr_booking = {"rooms": rooms, "common": common}
+
+
+def _finish():
+	frappe.flags.sr_booking = None
+
+
+def _create_company(extra: dict, kw: dict):
+	if extra.get("new_company"):
 		from sr_customisation.gst import create_company
+
 		kw["company"] = create_company(extra["new_company"])
-	return extra, _apply(kw, extra, enforce)
+
+
+def _single(kw: dict, enforce: bool):
+	"""Shared start of get_quote / create_booking / walk_in. Returns (extra, info or None)."""
+	kw.pop("cmd", None)  # Frappe puts the method path in the form dict
+	_finish()
+	extra = {k: kw.pop(k, None) for k in _EXTRA}
+	if enforce:
+		_create_company(extra, kw)
+	agreed = flt(extra.get("agreed_rate"))
+	if agreed <= 0:
+		if enforce and _common(extra):
+			_plan([{"sig": None, "values": _common(extra), "comment": None}], {})
+		return extra, None
+	cin = kw.get("check_in_date") or today()
+	info = _agreed_info(kw["property"], kw["room_type"], cin, kw.get("check_out_date"), kw.get("adults", 2),
+	                    kw.get("children", 0), kw.get("meal_plan"), kw.get("company"), agreed,
+	                    extra.get("agreed_rate_tax_mode"))
+	if enforce:
+		approver, reason = _enforce(kw["property"], [info], extra)
+		v = _room_values(info, approver, reason, _common(extra))
+		_plan([{"sig": None, **v}], {})
+	return extra, info
 
 
 @frappe.whitelist()
 def get_quote(**kw):
-	info = _prepare(kw, enforce=False)[1]
+	info = _single(kw, enforce=False)[1]
 	if not info:
 		return kamra_api.get_quote(**kw)
 	from kamra.pricing import quote
@@ -195,24 +235,54 @@ def get_quote(**kw):
 
 @frappe.whitelist(methods=["POST"])
 def create_booking(**kw):
-	extra, info = _prepare(kw, enforce=True)
+	_single(kw, enforce=True)
 	try:
-		res = kamra_api.create_booking(**kw)
+		return kamra_api.create_booking(**kw)
 	finally:
-		frappe.flags.sr_agreed_rate = None
-	_save(res, info, extra)
-	return res
+		_finish()
 
 
 @frappe.whitelist(methods=["POST"])
 def walk_in(**kw):
-	extra, info = _prepare(kw, enforce=True)
+	_single(kw, enforce=True)
 	try:
-		res = kamra_api.walk_in(**kw)
+		return kamra_api.walk_in(**kw)
 	finally:
-		frappe.flags.sr_agreed_rate = None
-	_save(res, info, extra)
-	return res
+		_finish()
+
+
+@frappe.whitelist(methods=["POST"])
+def create_group_booking(**kw):
+	"""Kamra's group booking, with an agreed rate per room row (`agreed_rate` on a row of `rooms`)."""
+	kw.pop("cmd", None)
+	_finish()
+	extra = {k: kw.pop(k, None) for k in _EXTRA}
+	_create_company(extra, kw)
+	rooms = frappe.parse_json(kw["rooms"]) if isinstance(kw.get("rooms"), str) else kw.get("rooms") or []
+	prop, cin, cout = kw["property"], kw["check_in_date"], kw["check_out_date"]
+	infos = []  # one per row, None for a row without an agreed rate
+	for spec in rooms:
+		agreed = flt(spec.pop("agreed_rate", 0))
+		infos.append(_agreed_info(prop, spec["room_type"], cin, cout, spec.get("adults", 2), spec.get("children", 0),
+		                          spec.get("meal_plan") or kw.get("meal_plan"), kw.get("company"), agreed,
+		                          extra.get("agreed_rate_tax_mode")) if agreed > 0 else None)
+	priced = [i for i in infos if i]
+	approver, reason = _enforce(prop, priced, extra) if priced else (None, None)
+	common = _common(extra)
+	# every room is listed, in the order Kamra books them, so two rooms of one type
+	# cannot swap an agreed rate with a room that has none
+	entries = []
+	for spec, info in zip(rooms, infos, strict=True):
+		meal = spec.get("meal_plan") or kw.get("meal_plan")
+		sig = _sig(spec["room_type"], meal, spec.get("adults", 2), spec.get("children", 0))
+		item = _room_values(info, approver, reason, common) if info else {"values": common, "comment": None}
+		entries.extend({"sig": sig, **item} for _n in range(int(spec.get("count", 1))))
+	_plan(entries, common)
+	kw["rooms"] = rooms
+	try:
+		return kamra_api.create_group_booking(**kw)
+	finally:
+		_finish()
 
 
 @frappe.whitelist(methods=["POST"])
