@@ -257,5 +257,38 @@
   "insert_after": "rate_approved_by",
   "module": "SR Customisation",
   "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Stay Instruction",
+  "module": "SR Customisation",
+  "name": "Stay Instruction-sr_kind",
+  "fieldname": "sr_kind",
+  "fieldtype": "Select",
+  "label": "Kind",
+  "options": "\nWake-up call\nEarly breakfast\nAirport pickup\nOther",
+  "insert_after": "instruction"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Stay Instruction",
+  "module": "SR Customisation",
+  "name": "Stay Instruction-sr_due_at",
+  "fieldname": "sr_due_at",
+  "fieldtype": "Datetime",
+  "label": "Due at",
+  "insert_after": "sr_kind"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Stay Instruction",
+  "module": "SR Customisation",
+  "name": "Stay Instruction-sr_alerts_sent",
+  "fieldname": "sr_alerts_sent",
+  "fieldtype": "Data",
+  "label": "Alerts sent",
+  "read_only": 1,
+  "hidden": 1,
+  "insert_after": "sr_due_at"
  }
 ]

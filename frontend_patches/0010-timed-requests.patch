@@ -1,0 +1,182 @@
+--- a/frontend/src/components/StayInstructions.tsx
++++ b/frontend/src/components/StayInstructions.tsx
+@@ -4,7 +4,7 @@
+     stay_instructions endpoints, never a raw doctype save. */
+ 
+ import { useCallback, useEffect, useState } from "react"
+-import { Check, ListChecks, RotateCcw } from "lucide-react"
++import { AlarmClock, Check, ListChecks, RotateCcw } from "lucide-react"
+ import { call } from "../lib/api"
+ import { serverError } from "../lib/resource"
+ import { Button } from "./ui/button"
+@@ -20,6 +20,26 @@
+   status: "Open" | "Done"
+   done_by: string | null
+   done_on: string | null
++  /** SR: a timed request (wake-up call, early breakfast, airport pickup) rings the department's bell before it is due */
++  kind?: string | null
++  due_at?: string | null
++}
++
++const TIMED: Record<string, string> = {
++  "Wake-up call": "Front Desk",
++  "Early breakfast": "F&B",
++  "Airport pickup": "Transport",
++}
++
++const pad = (n: number) => String(n).padStart(2, "0")
++const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
++
++/** The next time the clock shows `time`: today if still ahead, else tomorrow. */
++function nextDate(time: string): string {
++  const [h, m] = time.split(":").map(Number)
++  const d = new Date()
++  if (d.getHours() * 60 + d.getMinutes() >= h * 60 + m) d.setDate(d.getDate() + 1)
++  return ymd(d)
+ }
+ 
+ export default function StayInstructions({
+@@ -33,11 +53,14 @@
+   const [rows, setRows] = useState<Instruction[] | null>(null)
+   const [dept, setDept] = useState(DEPARTMENTS[0])
+   const [text, setText] = useState("")
++  const [kind, setKind] = useState("")
++  const [time, setTime] = useState("07:00")
++  const [date, setDate] = useState(() => nextDate("07:00"))
+   const [busy, setBusy] = useState(false)
+   const [error, setError] = useState<string | null>(null)
+ 
+   const load = useCallback(() => {
+-    call<Instruction[]>("kamra.api.stay_instructions", { reservation })
++    call<Instruction[]>("sr_customisation.reminders.instructions", { reservation })
+       .then((r) => {
+         setRows(r)
+         setError(null)
+@@ -51,7 +74,11 @@
+     setBusy(true)
+     setError(null)
+     try {
+-      setRows(await call<Instruction[]>(method, { reservation, ...params }))
++      const out = await call<Instruction[]>(method, { reservation, ...params })
++      // Kamra's own calls hand back rows without the kind and due time; read them again
++      setRows(method.startsWith("sr_customisation.")
++        ? out
++        : await call<Instruction[]>("sr_customisation.reminders.instructions", { reservation }))
+       return true
+     } catch (e) {
+       setError(serverError(e))
+@@ -64,8 +91,8 @@
+   const open = (rows ?? []).filter((r) => r.status === "Open").length
+ 
+   return (
+-    <div className="rounded-xl border border-zinc-200 bg-white p-4">
+-      <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-700">
++    <div className="rounded-xl border border-zinc-200 bg-white p-3">
++      <div className="mb-1.5 flex items-center gap-2 text-sm font-semibold text-zinc-700">
+         <ListChecks className="size-4 text-zinc-400" aria-hidden />{translate("Instructions")}{open > 0 && (
+           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+             {open}{translate(" open")}</span>
+@@ -82,6 +109,12 @@
+               <span className="mt-0.5 shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600">
+                 {translate(r.department)}
+               </span>
++              {r.due_at && (
++                <span className={cn("mt-0.5 inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium",
++                  r.status === "Open" && r.due_at < new Date().toISOString().slice(0, 16).replace("T", " ") ? "bg-rose-100 text-rose-800" : "bg-sky-100 text-sky-800")}>
++                  <AlarmClock className="size-3" aria-hidden />{r.due_at.slice(5, 16).replace("T", " ")}
++                </span>
++              )}
+               <div className="min-w-0 flex-1">
+                 <p
+                   className={cn(
+@@ -89,7 +122,8 @@
+                     r.status === "Done" ? "text-zinc-400 line-through" : "text-zinc-800",
+                   )}
+                 >
+-                  {r.instruction}
++                  {r.kind && r.kind !== "Other" && <b>{translate(r.kind)}{r.instruction && r.instruction !== r.kind ? ": " : ""}</b>}
++                  {r.instruction !== r.kind ? r.instruction : ""}
+                 </p>
+                 {r.status === "Done" && r.done_by && (
+                   <p className="text-xs text-zinc-400">{translate("Done by ")}{r.done_by}
+@@ -122,12 +156,34 @@
+       )}
+ 
+       {canAdd && (
+-        <div className="mt-3 flex flex-wrap gap-2">
++        <div className="mt-2 flex flex-wrap items-center gap-2">
++          <select
++            aria-label={translate("Kind")}
++            value={kind}
++            onChange={(e) => {
++              setKind(e.target.value)
++              if (TIMED[e.target.value]) setDept(TIMED[e.target.value])
++            }}
++            className="rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm"
++          >
++            <option value="">{translate("Note")}</option>
++            {Object.keys(TIMED).map((k) => <option key={k} value={k}>{translate(k)}</option>)}
++          </select>
++          {kind && (
++            <>
++              <input type="time" value={time} aria-label={translate("Time")}
++                onChange={(e) => { setTime(e.target.value); setDate(nextDate(e.target.value)) }}
++                className="rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm" />
++              <input type="date" value={date} aria-label={translate("Date")}
++                onChange={(e) => setDate(e.target.value)}
++                className="rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm" />
++            </>
++          )}
+           <select
+             aria-label={translate("For")}
+             value={dept}
+             onChange={(e) => setDept(e.target.value)}
+-            className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm"
++            className="rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm"
+           >
+             {DEPARTMENTS.map((d) => (
+               <option key={d} value={d}>{translate(d)}</option>
+@@ -136,19 +192,27 @@
+           <input
+             value={text}
+             onChange={(e) => setText(e.target.value)}
+-            placeholder={translate("e.g. Fruit basket before arrival")}
+-            className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
++            placeholder={kind ? translate("Note (optional)") : translate("e.g. Fruit basket before arrival")}
++            className="min-w-0 flex-1 rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
+           />
+           <Button
+             variant="outline"
+-            disabled={busy || !text.trim()}
++            disabled={busy || (!kind && !text.trim()) || (!!kind && (!time || !date))}
+             onClick={async () => {
+-              if (await act("kamra.api.add_stay_instruction", { department: dept, instruction: text.trim() }))
+-                setText("")
++              const ok = await act("sr_customisation.reminders.add_instruction", {
++                department: dept, instruction: text.trim() || kind, kind: kind || undefined,
++                due_at: kind ? `${date} ${time}:00` : undefined,
++              })
++              if (ok) { setText(""); setKind("") }
+             }}
+           >{translate("Add")}</Button>
+         </div>
+       )}
++      {kind && (
++        <p className="mt-1 text-xs text-zinc-500">
++          {translate("The {dept} bell rings 15 and 10 minutes before, at the time, and tells the Front Desk if it is still open 10 minutes late.", { dept: translate(dept) })}
++        </p>
++      )}
+       {error && <p className="mt-2 text-sm text-rose-700">{translate(error)}</p>}
+     </div>
+   )
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -152,7 +152,7 @@
+ 
+       {img ? (
+         <img src={img} alt={translate("Guest ID document")}
+-          className="max-h-56 w-auto rounded-lg border border-zinc-200" />
++          className="max-h-32 w-auto rounded-md border border-zinc-200" />
+       ) : d.id_document ? (
+         <p className="text-sm text-zinc-400">{translate("Loading the document…")}</p>
+       ) : d.id_document_discarded ? (
