@@ -1,3 +1,37 @@
+diff --git a/frontend/src/AppShell.tsx b/frontend/src/AppShell.tsx
+index 1ed7312f..02eb6320 100644
+--- a/frontend/src/AppShell.tsx
++++ b/frontend/src/AppShell.tsx
+@@ -14,6 +14,7 @@ import {
+   Settings as SettingsIcon,
+   Sun,
+   UserRound,
++  Users,
+   X,
+ } from "lucide-react"
+ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom"
+@@ -778,10 +779,17 @@ export default function AppShell() {
+             <LanguageToggle />
+             {user ? <AccountMenu user={user} onSignOut={signOut} /> : null}
+             {canBook && (
+-              <Button onClick={() => setBooking({})} aria-label={t("New booking")}>
+-                <Plus className="size-4" aria-hidden />
+-                <span className="hidden sm:inline">{t("New booking")}</span>
+-              </Button>
++              <>
++                {/* opens Kamra's group booking wizard (Groups screen, ?new=1) from any screen */}
++                <Button variant="outline" onClick={() => navigate("/groups?new=1")} aria-label={t("Group booking")}>
++                  <Users className="size-4" aria-hidden />
++                  <span className="hidden sm:inline">{t("Group booking")}</span>
++                </Button>
++                <Button onClick={() => setBooking({})} aria-label={t("New booking")}>
++                  <Plus className="size-4" aria-hidden />
++                  <span className="hidden sm:inline">{t("New booking")}</span>
++                </Button>
++              </>
+             )}
+           </div>
+         </header>
 diff --git a/frontend/src/components/BookingDialog.tsx b/frontend/src/components/BookingDialog.tsx
 index e89afa9d..b87d1eb8 100644
 --- a/frontend/src/components/BookingDialog.tsx
