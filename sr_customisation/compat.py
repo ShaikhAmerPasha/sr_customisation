@@ -46,6 +46,8 @@ def check():
 		need(callable(getattr(pricing, name, None)), f"kamra.pricing.{name} is gone")
 	need(callable(getattr(folio, "_fnb_gst", None)), "kamra.folio._fnb_gst is gone")
 
+	from kamra import crs
+	need(callable(getattr(crs, "assert_property_access", None)), "kamra.crs.assert_property_access is gone (hk_report.py uses it)")
 	from kamra.www import kamra as page
 
 	need(callable(getattr(page, "_with_meta", None)), "kamra.www.kamra._with_meta is gone (renderer.py uses it)")
