@@ -295,6 +295,7 @@ override_whitelisted_methods = {
 
 doc_events = {
 	"Corporate Account": {"validate": "sr_customisation.gst.corporate_validate"},
+	"Reservation": {"before_validate": "sr_customisation.rates.inject_agreed_rate"},
 }
 
 # serves the SR build of Kamra's screens (steps aside if it is missing or stale)

@@ -26,17 +26,17 @@ def check():
 	from kamra import folio
 
 	for name, args in {
-		"get_quote": {"property", "room_type", "check_in_date", "check_out_date", "night_prices", "meal_plan"},
-		"create_booking": {"property", "room_type", "check_in_date", "check_out_date", "guest_name", "night_prices", "company"},
-		"walk_in": {"property", "room_type", "room", "check_out_date", "guest_name", "night_prices"},
+		"get_quote": {"property", "room_type", "check_in_date", "check_out_date", "meal_plan", "voucher_code"},
+		"create_booking": {"property", "room_type", "check_in_date", "check_out_date", "guest_name", "company"},
+		"walk_in": {"property", "room_type", "room", "check_out_date", "guest_name"},
 	}.items():
 		fn = getattr(api, name, None)
 		need(fn, f"kamra.api.{name} is gone")
 		if fn:
 			need(args <= _params(fn) or any(p.kind == p.VAR_KEYWORD for p in inspect.signature(fn).parameters.values()),
 			     f"kamra.api.{name} lost parameters: {sorted(args - _params(fn))}")
-	need(callable(getattr(api, "_can_set_rate", None)), "kamra.api._can_set_rate is gone (rates.py overrides it)")
-	need(callable(getattr(api, "_check_night_prices", None)), "kamra.api._check_night_prices is gone")
+	need("agreed_rate" in _params(pricing.quote), "kamra.pricing.quote lost its agreed_rate parameter")
+	need(callable(getattr(api, "cancellation_outlook", None)), "kamra.api.cancellation_outlook is gone")
 	for name in ("room_net_rate", "room_displayed_rate", "quote", "room_gst_rate"):
 		need(callable(getattr(pricing, name, None)), f"kamra.pricing.{name} is gone")
 	need(callable(getattr(folio, "_fnb_gst", None)), "kamra.folio._fnb_gst is gone")

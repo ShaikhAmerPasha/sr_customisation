@@ -1,10 +1,11 @@
 """Agreed rate for the booking screen.
 
-The desk types a nightly agreed rate, before or after tax. Kamra already
-prices nights from `night_prices` (property tax basis), so the wrappers here
-convert the typed rate and pass it on. Policy: the front desk may discount up
-to the property's `fd_max_discount_percent` below the system rate. More needs
-a named approver and a reason. Revenue Managers and admins are exempt.
+The desk types a nightly agreed rate, before or after tax; when a meal plan is
+picked it covers the meal too. It is stored in Reservation.agreed_rate, which
+Kamra's own pricing honours (so it survives later changes to the stay). Policy:
+the front desk may discount up to the property's `fd_max_discount_percent`
+below the system rate. More needs a named approver and a reason. Revenue
+Managers and admins are exempt.
 """
 
 import frappe
@@ -12,18 +13,6 @@ from frappe import _
 from frappe.utils import cint, date_diff, flt, add_days, today
 
 import kamra.api as kamra_api
-
-# Kamra lets only Revenue Managers and admins set nightly prices. Our wrappers
-# below check the front desk discount policy first and then raise this flag
-# for that one call, so the front desk may use an agreed rate.
-_orig_can_set_rate = kamra_api._can_set_rate
-
-
-def _can_set_rate_or_flag() -> bool:
-	return bool(frappe.flags.get("rate_override_allowed")) or _orig_can_set_rate()
-
-
-kamra_api._can_set_rate = _can_set_rate_or_flag
 
 _EXTRA = ("agreed_rate", "agreed_rate_tax_mode", "rate_approved_by", "rate_discount_reason", "gst_number",
 	"internal_remarks", "new_company")
@@ -96,8 +85,8 @@ def rate_context(property, room_type, check_in_date, check_out_date, adults=2, c
 
 
 def _apply(kw: dict, extra: dict, enforce: bool):
-	"""Turn the agreed rate into night_prices. The agreed rate covers room and, when a
-	meal plan is picked, the meal. Returns the audit values, or None without an agreed rate."""
+	"""Work out the agreed room price and check the discount policy. The agreed rate covers the
+	room and, when a meal plan is picked, the meal. Returns the audit values, or None without one."""
 	agreed = flt(extra.get("agreed_rate"))
 	if agreed <= 0:
 		return None
@@ -119,7 +108,7 @@ def _apply(kw: dict, extra: dict, enforce: bool):
 	sys_net = sys_total / nights + m_net
 	agreed_net = float(net) + m_net
 	pct = (1 - agreed_net / sys_net) * 100 if sys_net else 0
-	info = {"typed": agreed, "mode": mode, "system_net": round(sys_net, 2),
+	info = {"typed": agreed, "mode": mode, "meal": bool(m_net), "system_net": round(sys_net, 2),
 	        "discount_pct": round(pct, 2), "approver": None, "reason": None}
 	approver = (extra.get("rate_approved_by") or "").strip()
 	reason = (extra.get("rate_discount_reason") or "").strip()
@@ -132,9 +121,19 @@ def _apply(kw: dict, extra: dict, enforce: bool):
 		info["approver"], info["reason"] = approver, reason
 	elif enforce:
 		info["approver"], info["reason"] = approver or None, reason or None
-	kw["night_prices"] = [{"date": str(add_days(cin, i)), "price": str(round(shown, 2))} for i in range(nights)]
-	frappe.flags.rate_override_allowed = True
+	# Kamra prices a stay from Reservation.agreed_rate (it replaces the rate card, plan
+	# and package; the company's plan and a voucher stay compatible). The value is
+	# the room price in the property's own tax basis.
+	info["shown"] = float(shown)
+	frappe.flags.sr_agreed_rate = info["shown"]
 	return info
+
+
+def inject_agreed_rate(doc, method=None):
+	"""Reservation.before_validate: a new booking made through our wrappers carries the agreed rate."""
+	v = frappe.flags.get("sr_agreed_rate")
+	if v and doc.is_new():
+		doc.agreed_rate = v
 
 
 def _save(res, info, extra, company=None):
@@ -153,9 +152,19 @@ def _save(res, info, extra, company=None):
 		vals["internal_remarks"] = extra["internal_remarks"].strip()
 	if vals:
 		frappe.db.set_value("Reservation", name, vals, update_modified=False)
+	if info:
+		from frappe.utils import fmt_money
+
+		text = _("Agreed rate {0} per night, tax {1}{2}, against system rate {3} before tax ({4}% below).").format(
+			fmt_money(info["typed"]), _(info["mode"].lower()), _(", meal included") if info.get("meal") else "",
+			fmt_money(info["system_net"]), info["discount_pct"])
+		if info["approver"]:
+			text += " " + _("Approved by {0}: {1}").format(info["approver"], info["reason"] or "-")
+		frappe.get_doc("Reservation", name).add_comment("Comment", text)
 
 
 def _prepare(kw: dict, enforce: bool):
+	frappe.flags.sr_agreed_rate = None
 	kw.pop("cmd", None)  # Frappe puts the method path in the form dict
 	extra = {k: kw.pop(k, None) for k in _EXTRA}
 	if enforce and extra.get("new_company"):
@@ -166,14 +175,30 @@ def _prepare(kw: dict, enforce: bool):
 
 @frappe.whitelist()
 def get_quote(**kw):
-	_prepare(kw, enforce=False)
-	return kamra_api.get_quote(**kw)
+	info = _prepare(kw, enforce=False)[1]
+	if not info:
+		return kamra_api.get_quote(**kw)
+	from kamra.pricing import quote
+
+	p, rt = kw["property"], kw["room_type"]
+	q = quote(
+		p, rt, kw["check_in_date"], kw["check_out_date"], int(kw.get("adults") or 2), int(kw.get("children") or 0),
+		kw.get("meal_plan") or None, kw.get("rate_plan") or None, kw.get("voucher_code") or None,
+		over_capacity_charge=float(kw.get("over_capacity_charge") or 0), pets=int(kw.get("pets") or 0),
+		company=kw.get("company") or None, check_in_time=kw.get("check_in_time") or None,
+		check_out_time=kw.get("check_out_time") or None, agreed_rate=info["shown"])
+	if isinstance(q, dict):
+		q["cancellation"] = kamra_api.cancellation_outlook(p, rt, kw["check_in_date"], kw["check_out_date"])
+	return q
 
 
 @frappe.whitelist(methods=["POST"])
 def create_booking(**kw):
 	extra, info = _prepare(kw, enforce=True)
-	res = kamra_api.create_booking(**kw)
+	try:
+		res = kamra_api.create_booking(**kw)
+	finally:
+		frappe.flags.sr_agreed_rate = None
 	_save(res, info, extra)
 	return res
 
@@ -181,6 +206,26 @@ def create_booking(**kw):
 @frappe.whitelist(methods=["POST"])
 def walk_in(**kw):
 	extra, info = _prepare(kw, enforce=True)
-	res = kamra_api.walk_in(**kw)
+	try:
+		res = kamra_api.walk_in(**kw)
+	finally:
+		frappe.flags.sr_agreed_rate = None
 	_save(res, info, extra)
 	return res
+
+
+@frappe.whitelist(methods=["POST"])
+def add_approver(property: str, name: str):
+	"""Add a name to the property's rate approver list. Managers only: if the
+	front desk could add names, it could approve its own discounts."""
+	allowed = {"Hotel Admin", "Revenue Manager", "System Manager", "Administrator"}
+	if not set(frappe.get_roles()) & allowed:
+		frappe.throw(_("Only a manager can add an approver."), frappe.PermissionError)
+	name = " ".join((name or "").split())
+	if not name or len(name) > 60:
+		frappe.throw(_("Enter the approver's name (up to 60 characters)."))
+	have = _approvers(property)
+	if name.lower() not in (x.lower() for x in have):
+		have.append(name)
+		frappe.db.set_value("Property", property, "rate_approvers", "\n".join(have), update_modified=False)
+	return have

@@ -1,5 +1,5 @@
 diff --git a/frontend/src/components/BookingDialog.tsx b/frontend/src/components/BookingDialog.tsx
-index e89afa9d..25f91eae 100644
+index e89afa9d..a62585a2 100644
 --- a/frontend/src/components/BookingDialog.tsx
 +++ b/frontend/src/components/BookingDialog.tsx
 @@ -26,7 +26,6 @@ import { typedNights, type NightPrice } from "../lib/nightPrices"
@@ -72,7 +72,7 @@ index e89afa9d..25f91eae 100644
          {translate(props.label)}
        </span>
        {props.children}
-@@ -145,7 +187,20 @@ export function BookingDialog(props: {
+@@ -145,7 +187,28 @@ export function BookingDialog(props: {
    const [walkInCheckedIn, setWalkInCheckedIn] = useState(false)
  
    // the other people staying, by name; their IDs come at check-in
@@ -87,14 +87,56 @@ index e89afa9d..25f91eae 100644
 +  const [extraOn, setExtraOn] = useState(false)
 +  const [rateCtx, setRateCtx] = useState<RateContext | null>(null)
 +  const [remarks, setRemarks] = useState("")
++  const [addingApprover, setAddingApprover] = useState(false)
++  const [newApprover, setNewApprover] = useState("")
++  const [approverErr, setApproverErr] = useState("")
 +  // GST number -> existing company, or the details of a company to create on Confirm
 +  const [gstRes, setGstRes] = useState<GstResult | null>(null)
 +  const [gstBusy, setGstBusy] = useState(false)
 +  const [newCo, setNewCo] = useState<GstDetails | null>(null)
++  const [coModal, setCoModal] = useState(false)
++  // the company the GST number found. Kept apart from the Company list so a
++  // changed or cleared GST number never has to undo anything; a company picked
++  // by hand wins over it.
++  const [gstFound, setGstFound] = useState("")
    async function addOthers(reservation: string | undefined) {
      if (!reservation || !others.trim()) return
      try {
-@@ -399,13 +454,6 @@ export function BookingDialog(props: {
+@@ -178,6 +241,7 @@ export function BookingDialog(props: {
+     booker_relation: "",
+     contact_preference: "Booker",
+   })
++  const company = form.company || gstFound
+   // Booked via an OTA (keyed from its email): the site, its reference and
+   // the price it charged (all rooms) and its commission %, prefilled from
+   // the site's default. "" = direct, "other" = a site typed by hand.
+@@ -253,14 +317,14 @@ export function BookingDialog(props: {
+   const [creditReason, setCreditReason] = useState("")
+   const creditAmount = quote?.amount_after_tax ?? 0
+   useEffect(() => {
+-    if (!form.company) {
++    if (!company) {
+       setCredit(null)
+       return
+     }
+     let live = true
+     const timer = setTimeout(() => {
+       call<CompanyCredit>("kamra.credit.company_credit_status", {
+-        company: form.company,
++        company: company,
+         property: getCurrentProperty(),
+         amount: creditAmount,
+       })
+@@ -271,7 +335,7 @@ export function BookingDialog(props: {
+       live = false
+       clearTimeout(timer)
+     }
+-  }, [form.company, creditAmount])
++  }, [company, creditAmount])
+ 
+   // Walk-in: book + ID + room + payment + check-in on this one screen
+   // (issue #97). Arrival is always today, one room, no waitlist.
+@@ -399,13 +463,6 @@ export function BookingDialog(props: {
      }
    }, [])
  
@@ -108,7 +150,7 @@ index e89afa9d..25f91eae 100644
    // a new booking cannot start in the past - the input's `min` is advisory
    // only (typed and pasted values bypass it), so gate the submit too
    const pastCheckIn = !!form.check_in_date && form.check_in_date < todayLocal()
-@@ -450,6 +498,9 @@ export function BookingDialog(props: {
+@@ -450,6 +507,9 @@ export function BookingDialog(props: {
    useEffect(() => {
      if (moreRooms.length === 0) setPricesOpen([])
    }, [moreRooms.length])
@@ -118,7 +160,13 @@ index e89afa9d..25f91eae 100644
  
    // by the rules a save applies, so a type sold to stays with no room number
    // does not look free
-@@ -519,6 +570,7 @@ export function BookingDialog(props: {
+@@ -514,11 +574,12 @@ export function BookingDialog(props: {
+         children: form.children,
+         meal_plan: form.meal_plan || undefined,
+         rate_plan: form.rate_plan || undefined,
+-        company: form.company || undefined,
++        company: company || undefined,
+         voucher_code: form.voucher_code || undefined,
          over_capacity_charge: extraCharge || undefined,
          pets: form.pets || undefined,
          ...nightPricesParam,
@@ -126,7 +174,16 @@ index e89afa9d..25f91eae 100644
        })
          .then((q) => {
            setQuote(q)
-@@ -550,8 +602,78 @@ export function BookingDialog(props: {
+@@ -539,7 +600,7 @@ export function BookingDialog(props: {
+     form.children,
+     form.meal_plan,
+     form.rate_plan,
+-    form.company,
++    company,
+     form.voucher_code,
+     // the agreed amount for guests above capacity rides the room night, so a
+     // change to it has to re-quote - without this the panel kept showing the
+@@ -550,8 +611,93 @@ export function BookingDialog(props: {
      checkOut,
      // a typed price re-quotes: the totals, tax and advance follow it
      JSON.stringify(nightPricesArg),
@@ -149,7 +206,7 @@ index e89afa9d..25f91eae 100644
 +      check_out_date: checkOut,
 +      adults: form.adults,
 +      children: form.children,
-+      company: form.company || undefined,
++      company: company || undefined,
 +      meal_plan: form.meal_plan || undefined,
 +    })
 +      .then((c) => live && setRateCtx(c))
@@ -157,13 +214,15 @@ index e89afa9d..25f91eae 100644
 +    return () => {
 +      live = false
 +    }
-+  }, [form.room_type, form.check_in_date, form.nights, form.adults, form.children, form.company, form.meal_plan, checkOut, badDate, dayUse])
++  }, [form.room_type, form.check_in_date, form.nights, form.adults, form.children, company, form.meal_plan, checkOut, badDate, dayUse])
 +
 +  // a full GST number: find the company or fetch its details to create on Confirm
 +  useEffect(() => {
 +    if (gstNumber.length !== 15) {
 +      setGstRes(null)
 +      setNewCo(null)
++      setCoModal(false)
++      setGstFound("")
 +      return
 +    }
 +    let live = true
@@ -172,18 +231,14 @@ index e89afa9d..25f91eae 100644
 +      .then((r) => {
 +        if (!live) return
 +        setGstRes(r)
-+        if (r.ok && r.source === "local" && r.company) {
-+          setNewCo(null)
-+          setForm((f) => ({ ...f, company: r.company! }))
-+        } else if (r.ok && r.details) {
-+          setNewCo(r.details)
-+          setForm((f) => ({ ...f, company: "" }))
-+        } else if (r.manual) {
++        const found = r.ok && r.source === "local" && r.company ? r.company : ""
++        setGstFound(found)
++        if (found) setNewCo(null)
++        else if (r.ok && r.details) setNewCo(r.details)
++        else if (r.manual)
 +          setNewCo({ company_name: "", gstin: gstNumber, state: GST_STATES[gstNumber.slice(0, 2)] ?? "", credit_allowed: 1 })
-+        } else {
-+          setNewCo(null)
-+        }
-+        if (r.ok || r.manual) setMoreOpen(true)
++        else setNewCo(null)
++        setCoModal(!!r.manual || (r.ok && r.source === "api"))
 +      })
 +      .catch(() => live && setGstRes({ ok: false, error: "GST lookup failed.", manual: 1 }))
 +      .finally(() => live && setGstBusy(false))
@@ -192,10 +247,27 @@ index e89afa9d..25f91eae 100644
 +    }
 +  }, [gstNumber])
 +
++  async function saveApprover() {
++    const name = newApprover.trim()
++    if (!name) return
++    try {
++      const list = await call<string[]>("sr_customisation.rates.add_approver", { property: getCurrentProperty(), name })
++      setRateCtx((c) => (c ? { ...c, approvers: list } : c))
++      setApprover(list.find((n) => n.toLowerCase() === name.toLowerCase()) ?? name)
++      setApproverErr("")
++      setAddingApprover(false)
++    } catch (e) {
++      setApproverErr(shortErr(e))
++    }
++  }
++
 +  // a company picked from the list fills the GST number
 +  function pickCompany(name: string) {
 +    set("company", name)
-+    if (!name) return
++    if (!name) {
++      setGstFound("")
++      return
++    }
 +    setNewCo(null)
 +    call<GstDetails | null>("sr_customisation.gst.company_info", { company: name })
 +      .then((d) => d?.gstin && !gstNumber && setGstNumber(d.gstin))
@@ -205,7 +277,55 @@ index e89afa9d..25f91eae 100644
    // quotes for the additional rooms
    useEffect(() => {
      if (moreRooms.length === 0 || badDate) {
-@@ -803,6 +925,11 @@ export function BookingDialog(props: {
+@@ -570,7 +716,7 @@ export function BookingDialog(props: {
+                 children: r.children,
+                 meal_plan: r.meal_plan || undefined,
+                 rate_plan: form.rate_plan || undefined,
+-                company: form.company || undefined,
++                company: company || undefined,
+                 ...(r.night_prices?.length && canSetPrice ? { night_prices: r.night_prices } : {}),
+               }).catch(() => null)
+             : Promise.resolve(null),
+@@ -578,7 +724,7 @@ export function BookingDialog(props: {
+       ).then(setMoreQuotes)
+     }, 300)
+     return () => clearTimeout(t)
+-  }, [moreRooms, form.check_in_date, checkOut, form.rate_plan, form.company, canSetPrice])
++  }, [moreRooms, form.check_in_date, checkOut, form.rate_plan, company, canSetPrice])
+ 
+   // walk-in: the actual rooms free tonight, clean ones first
+   useEffect(() => {
+@@ -678,7 +824,7 @@ export function BookingDialog(props: {
+           rate_plan: form.rate_plan || undefined,
+           voucher_code: form.voucher_code || undefined,
+           pets: form.pets || undefined,
+-          company: form.company || undefined,
++          company: company || undefined,
+           waitlist: 1,
+           ...nightPricesParam,
+           ...slotArgs,
+@@ -724,7 +870,7 @@ export function BookingDialog(props: {
+           rooms,
+           guest_name: form.guest_name,
+           phone: form.phone || undefined,
+-          company: form.company || undefined,
++          company: company || undefined,
+           rate_plan: form.rate_plan || undefined,
+           stay_details: {
+             needs_accessible: extra.needs_accessible ? 1 : undefined,
+@@ -760,9 +906,9 @@ export function BookingDialog(props: {
+         rate_plan: form.rate_plan || undefined,
+         voucher_code: form.voucher_code || undefined,
+         pets: form.pets || undefined,
+-        company: form.company || undefined,
++        company: company || undefined,
+         travel_agent: form.travel_agent || undefined,
+-        booking_type: form.company ? "Corporate" : undefined,
++        booking_type: company ? "Corporate" : undefined,
+         market_segment: form.market_segment || undefined,
+         booked_by_name: onBehalf ? form.booked_by_name || undefined : undefined,
+         booked_by_phone: onBehalf
+@@ -803,6 +949,11 @@ export function BookingDialog(props: {
          ...viaArgs,
          marketing_consent: offers ? 1 : undefined,
          ...nightPricesParam,
@@ -217,7 +337,16 @@ index e89afa9d..25f91eae 100644
        })
        await addOthers(res.reservation)
        setDone({ ref: res.reservation, room: res.room })
-@@ -860,6 +987,11 @@ export function BookingDialog(props: {
+@@ -846,7 +997,7 @@ export function BookingDialog(props: {
+         children: form.children,
+         meal_plan: form.meal_plan || undefined,
+         rate_plan: form.rate_plan || undefined,
+-        company: form.company || undefined,
++        company: company || undefined,
+         voucher_code: form.voucher_code || undefined,
+         id_type: walk.id_type || undefined,
+         id_number: walk.id_number.trim() || undefined,
+@@ -860,6 +1011,11 @@ export function BookingDialog(props: {
          blacklist_override_reason: blacklistOverride,
          ...viaArgs,
          ...nightPricesParam,
@@ -229,7 +358,7 @@ index e89afa9d..25f91eae 100644
          // book, assign and take the money now; the guided check-in
          // (property's required steps) finishes it right after
          defer_check_in: 1,
-@@ -893,26 +1025,37 @@ export function BookingDialog(props: {
+@@ -893,26 +1049,37 @@ export function BookingDialog(props: {
      form.over_capacity_guests > 0 ? form.over_capacity_charge : 0
    const extraNeedsReason =
      form.over_capacity_guests > 0 && !form.over_capacity_reason.trim()
@@ -257,7 +386,7 @@ index e89afa9d..25f91eae 100644
 +  const gstArgs = gstNumber ? { gst_number: gstNumber } : {}
 +  const remarksArgs = remarks.trim() ? { internal_remarks: remarks.trim() } : {}
 +  const newCoArgs =
-+    newCo && !form.company && newCo.company_name.trim() ? { new_company: { ...newCo, gstin: gstNumber } } : {}
++    newCo && !company && newCo.company_name.trim() ? { new_company: { ...newCo, gstin: gstNumber } } : {}
  
    // the advance each room's dates ask for, priced by the server
    const advanceNow = quote
@@ -281,7 +410,7 @@ index e89afa9d..25f91eae 100644
    const grandTotal = (() => {
      if (!quote) return 0
      const addonsGross = Object.entries(addonQty).reduce((s, [n, q]) => {
-@@ -954,6 +1097,8 @@ export function BookingDialog(props: {
+@@ -954,6 +1121,8 @@ export function BookingDialog(props: {
      badPhone ||
      badSlot ||
      !walk.room ||
@@ -290,7 +419,7 @@ index e89afa9d..25f91eae 100644
      payAmount < 0 ||
      (payAmount > 0 && !!cardProblem(walk.pay_mode, walk.pay_network, walk.pay_last4)) ||
      (!!walk.id_number.trim() && !walk.id_type)
-@@ -1001,12 +1146,12 @@ export function BookingDialog(props: {
+@@ -1001,12 +1170,12 @@ export function BookingDialog(props: {
        <div
          className="absolute inset-y-0 right-0 flex h-full w-full flex-col bg-white shadow-2xl animate-sheet-in md:w-2/3"
        >
@@ -306,7 +435,7 @@ index e89afa9d..25f91eae 100644
                {getCurrentProperty()}
                <span className="text-zinc-300"> · </span>
                {walkIn
-@@ -1190,21 +1335,21 @@ export function BookingDialog(props: {
+@@ -1190,21 +1359,21 @@ export function BookingDialog(props: {
              </div>
            </div>
          ) : (
@@ -334,7 +463,7 @@ index e89afa9d..25f91eae 100644
                    <Field label={t("Guest name")}>
                      <div className="relative">
                        <input
-@@ -1273,20 +1418,12 @@ export function BookingDialog(props: {
+@@ -1273,20 +1442,12 @@ export function BookingDialog(props: {
                    <Field label={t("Phone")}>
                      <PhoneInput
                        value={form.phone}
@@ -356,7 +485,7 @@ index e89afa9d..25f91eae 100644
                  {blacklisted && (
                    <div
                      role="alert"
-@@ -1375,7 +1512,7 @@ export function BookingDialog(props: {
+@@ -1375,7 +1536,7 @@ export function BookingDialog(props: {
                  )}
  
                  {walkIn && (
@@ -365,7 +494,7 @@ index e89afa9d..25f91eae 100644
                      <Field label={t("ID type")}>
                        <select
                          className={inputCls}
-@@ -1413,7 +1550,8 @@ export function BookingDialog(props: {
+@@ -1413,7 +1574,8 @@ export function BookingDialog(props: {
                    </div>
                  )}
  
@@ -375,7 +504,7 @@ index e89afa9d..25f91eae 100644
                  <Field label={t("Room type")}>
                    <select
                      className={inputCls}
-@@ -1442,29 +1580,13 @@ export function BookingDialog(props: {
+@@ -1442,29 +1604,13 @@ export function BookingDialog(props: {
                    >
                      {options?.room_types.map((rt) => (
                        <option key={rt.name} value={rt.name}>
@@ -407,7 +536,7 @@ index e89afa9d..25f91eae 100644
                  {walkIn && (
                    <Field label={t("Room")}>
                      <select
-@@ -1506,12 +1628,38 @@ export function BookingDialog(props: {
+@@ -1506,12 +1652,38 @@ export function BookingDialog(props: {
                      })()}
                    </Field>
                  )}
@@ -447,7 +576,7 @@ index e89afa9d..25f91eae 100644
                  >
                    {([false, true] as const).map((du) => (
                      <button
-@@ -1524,7 +1672,7 @@ export function BookingDialog(props: {
+@@ -1524,7 +1696,7 @@ export function BookingDialog(props: {
                          if (du) setMoreRooms([])
                        }}
                        className={
@@ -456,7 +585,7 @@ index e89afa9d..25f91eae 100644
                          (dayUse === du
                            ? "bg-white text-brand-800 shadow-sm"
                            : "text-zinc-500 hover:text-zinc-700")
-@@ -1534,8 +1682,7 @@ export function BookingDialog(props: {
+@@ -1534,8 +1706,7 @@ export function BookingDialog(props: {
                      </button>
                    ))}
                  </div>
@@ -466,7 +595,7 @@ index e89afa9d..25f91eae 100644
                    <Field label={t("Check-in")}>
                      <input
                        type="date"
-@@ -1658,192 +1805,186 @@ export function BookingDialog(props: {
+@@ -1658,192 +1829,224 @@ export function BookingDialog(props: {
                    </Field>
                  </div>
  
@@ -511,7 +640,8 @@ index e89afa9d..25f91eae 100644
 +                  ) : null}
 +                  {selectedRt && extraBeds > 0 && (
 +                    <label className="flex items-center gap-1.5 pb-1 text-xs font-medium text-zinc-600">
-+                      <input
+                       <input
+-                        type="time"
 +                        type="checkbox"
 +                        checked={extraOpen}
 +                        onChange={(e) => {
@@ -530,8 +660,7 @@ index e89afa9d..25f91eae 100644
 +                {selectedRt && extraBeds > 0 && extraOpen && (
 +                  <div className="grid grid-cols-2 gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 sm:grid-cols-4">
 +                    <Field label={t("Extra guests")}>
-                       <input
--                        type="time"
++                      <input
 +                        type="number"
 +                        min={0}
 +                        max={extraBeds}
@@ -691,7 +820,11 @@ index e89afa9d..25f91eae 100644
 +                        inputMode="decimal"
 +                        value={agreed}
 +                        placeholder={t("Same as system")}
-+                        onChange={(e) => setAgreed(e.target.value.replace(/[^0-9.]/g, ""))}
++                        onChange={(e) => {
++                          const v = e.target.value.replace(/[^0-9.]/g, "")
++                          // digits, one point, at most 2 decimals
++                          if (/^\d*\.?\d{0,2}$/.test(v)) setAgreed(v)
++                        }}
 +                      />
 +                    </Field>
 +                    <div>
@@ -777,6 +910,11 @@ index e89afa9d..25f91eae 100644
 +                              : gstRes?.error
 +                                ? translate(gstRes.error)
 +                                : ""}
++                        {newCo && !company && !gstBusy && (
++                          <button type="button" className="ml-2 font-medium text-brand-700 hover:underline" onClick={() => setCoModal(true)}>
++                            {t("Edit company details")}
++                          </button>
++                        )}
 +                      </p>
 +                    )}
 +                    {agreedNum > 0 && discountPct > 0.05 && (
@@ -787,12 +925,41 @@ index e89afa9d..25f91eae 100644
 +                    {needsApproval && (
 +                      <>
 +                        <Field label={rateCtx?.exempt ? t("Approved by (optional)") : t("Approved by")}>
-+                          <select className={inputCls} value={approver} onChange={(e) => setApprover(e.target.value)}>
-+                            <option value="">{t("Select")}</option>
-+                            {(rateCtx?.approvers ?? []).map((n) => (
-+                              <option key={n} value={n}>{n}</option>
-+                            ))}
-+                          </select>
++                          {addingApprover ? (
++                            <div className="flex gap-1">
++                              <input
++                                autoFocus
++                                className={inputCls}
++                                value={newApprover}
++                                maxLength={60}
++                                placeholder={t("Name")}
++                                onChange={(e) => setNewApprover(e.target.value)}
++                                onKeyDown={(e) => {
++                                  if (e.key === "Enter") { e.preventDefault(); void saveApprover() }
++                                  if (e.key === "Escape") { e.stopPropagation(); setAddingApprover(false) }
++                                }}
++                              />
++                              <button type="button" className="rounded-md bg-brand-700 px-2 text-xs font-medium text-white" onClick={() => void saveApprover()}>
++                                {t("Add")}
++                              </button>
++                              <button type="button" aria-label={t("Cancel")} className="px-1 text-zinc-500" onClick={() => setAddingApprover(false)}>×</button>
++                            </div>
++                          ) : (
++                            <select
++                              className={inputCls}
++                              value={approver}
++                              onChange={(e) => {
++                                if (e.target.value === "__new__") { setNewApprover(""); setAddingApprover(true) } else setApprover(e.target.value)
++                              }}
++                            >
++                              <option value="">{t("Select")}</option>
++                              {(rateCtx?.approvers ?? []).map((n) => (
++                                <option key={n} value={n}>{n}</option>
++                              ))}
++                              <option value="__new__">{t("+ Create new…")}</option>
++                            </select>
++                          )}
++                          {approverErr && <p className="mt-0.5 text-[11px] text-rose-600">{approverErr}</p>}
 +                        </Field>
 +                        <div className="col-span-2">
 +                          <Field label={t("Reason for discount")}>
@@ -812,7 +979,7 @@ index e89afa9d..25f91eae 100644
                        {t("Payment")}
                      </h3>
                      <div
-@@ -1859,7 +2000,7 @@ export function BookingDialog(props: {
+@@ -1859,7 +2062,7 @@ export function BookingDialog(props: {
                            aria-checked={walk.pay_mode === m}
                            onClick={() => setW("pay_mode", m)}
                            className={
@@ -821,7 +988,7 @@ index e89afa9d..25f91eae 100644
                              (walk.pay_mode === m
                                ? "border-brand-600 bg-brand-50 text-brand-800"
                                : "border-zinc-200 text-zinc-600 hover:border-zinc-300")
-@@ -1873,7 +2014,7 @@ export function BookingDialog(props: {
+@@ -1873,7 +2076,7 @@ export function BookingDialog(props: {
                        <CardNetworkPicker size="md" network={walk.pay_network} last4={walk.pay_last4}
                          onChange={(patch) => setWalk((w) => ({ ...w, ...(patch.network !== undefined ? { pay_network: patch.network } : {}), ...(patch.last4 !== undefined ? { pay_last4: patch.last4 } : {}) }))} />
                      )}
@@ -830,7 +997,7 @@ index e89afa9d..25f91eae 100644
                        <Field label={t("Amount collected")}>
                          <input
                            type="number"
-@@ -1887,7 +2028,7 @@ export function BookingDialog(props: {
+@@ -1887,7 +2090,7 @@ export function BookingDialog(props: {
                              setW("pay_amount", e.target.value)
                            }}
                          />
@@ -839,7 +1006,7 @@ index e89afa9d..25f91eae 100644
                            {payAmount <= 0
                              ? t("Nothing collected now - the full amount stays on the bill.")
                              : payAmount < grandTotal
-@@ -2106,7 +2247,7 @@ export function BookingDialog(props: {
+@@ -2106,7 +2309,7 @@ export function BookingDialog(props: {
  
                  {!dayUse && <button
                    type="button"
@@ -848,7 +1015,7 @@ index e89afa9d..25f91eae 100644
                    onClick={() =>
                      setMoreRooms((rs) => [
                        ...rs,
-@@ -2137,7 +2278,7 @@ export function BookingDialog(props: {
+@@ -2137,7 +2340,7 @@ export function BookingDialog(props: {
                    </button>
                  )}
  
@@ -857,7 +1024,7 @@ index e89afa9d..25f91eae 100644
                    <Field label={translate("Booked via")}>
                      <select
                        className={inputCls}
-@@ -2157,6 +2298,16 @@ export function BookingDialog(props: {
+@@ -2157,6 +2360,16 @@ export function BookingDialog(props: {
                        <option value="other">{translate("Other site…")}</option>
                      </select>
                    </Field>
@@ -874,92 +1041,27 @@ index e89afa9d..25f91eae 100644
                    {via.site === "other" && (
                      <Field label={translate("Site name")}>
                        <input
-@@ -2226,7 +2377,7 @@ export function BookingDialog(props: {
+@@ -2225,8 +2438,8 @@ export function BookingDialog(props: {
+                         <Field label={translate("Company (bill corporate)")}>
                            <select
                              className={inputCls}
-                             value={form.company}
+-                            value={form.company}
 -                            onChange={(e) => set("company", e.target.value)}
++                            value={company}
 +                            onChange={(e) => pickCompany(e.target.value)}
                            >
                              <option value="">-</option>
                              {options?.companies.map((c) => (
-@@ -2265,11 +2416,83 @@ export function BookingDialog(props: {
-                           </select>
-                         </Field>
-                       </div>
-+                      {newCo && !form.company && (
-+                        <div className="rounded-md border border-brand-200 bg-brand-50/40 p-2">
-+                          <div className="mb-1 flex items-center justify-between text-xs">
-+                            <span className="font-semibold text-zinc-800">
-+                              {t("New company (accounts receivable)")}
-+                              {newCo.gst_status && (
-+                                <span
-+                                  className={
-+                                    "ml-2 rounded-full px-1.5 py-0.5 text-[10px] font-semibold " +
-+                                    (newCo.gst_status.toLowerCase() === "active"
-+                                      ? "bg-emerald-100 text-emerald-700"
-+                                      : "bg-rose-100 text-rose-700")
-+                                  }
-+                                >
-+                                  {newCo.gst_status}
-+                                  {newCo.gst_registered_on ? ` · ${t("since")} ${newCo.gst_registered_on}` : ""}
-+                                </span>
-+                              )}
-+                            </span>
-+                            <span className="text-zinc-500">{t("Created when you confirm the booking")}</span>
-+                          </div>
-+                          {newCo.gst_status && newCo.gst_status.toLowerCase() !== "active" && (
-+                            <p className="mb-1 text-xs font-medium text-rose-700">
-+                              {t("This GST registration is not active. Credit is off for this company.")}
-+                            </p>
-+                          )}
-+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-+                            <div className="col-span-2">
-+                              <Field label={t("Company name")}>
-+                                <input className={inputCls} value={newCo.company_name} onChange={(e) => setNewCo({ ...newCo, company_name: e.target.value })} />
-+                              </Field>
-+                            </div>
-+                            <Field label={t("GSTIN")}>
-+                              <input className={inputCls + " bg-zinc-50 text-zinc-500"} readOnly tabIndex={-1} value={gstNumber} />
-+                            </Field>
-+                            <Field label={t("PAN number")}>
-+                              <input className={inputCls + " bg-zinc-50 text-zinc-500"} readOnly tabIndex={-1} value={panFromGst} />
-+                            </Field>
-+                            <div className="col-span-2">
-+                              <Field label={t("Address")}>
-+                                <input className={inputCls} value={newCo.address_line ?? ""} onChange={(e) => setNewCo({ ...newCo, address_line: e.target.value })} />
-+                              </Field>
-+                            </div>
-+                            <Field label={t("City")}>
-+                              <input className={inputCls} value={newCo.city ?? ""} onChange={(e) => setNewCo({ ...newCo, city: e.target.value })} />
-+                            </Field>
-+                            <Field label={t("State")}>
-+                              <input className={inputCls} value={newCo.state ?? ""} onChange={(e) => setNewCo({ ...newCo, state: e.target.value })} />
-+                            </Field>
-+                            <Field label={t("PIN code")}>
-+                              <input className={inputCls} value={newCo.pincode ?? ""} onChange={(e) => setNewCo({ ...newCo, pincode: e.target.value })} />
-+                            </Field>
-+                            <Field label={t("Contact name")}>
-+                              <input className={inputCls} value={newCo.contact_name ?? ""} onChange={(e) => setNewCo({ ...newCo, contact_name: e.target.value })} />
-+                            </Field>
-+                            <Field label={t("Contact phone")}>
-+                              <input className={inputCls} value={newCo.contact_phone ?? ""} onChange={(e) => setNewCo({ ...newCo, contact_phone: e.target.value })} />
-+                            </Field>
-+                            <Field label={t("Contact email")}>
-+                              <input className={inputCls} value={newCo.contact_email ?? ""} onChange={(e) => setNewCo({ ...newCo, contact_email: e.target.value })} />
-+                            </Field>
-+                            <label className="flex items-center gap-1.5 self-end pb-1 text-xs font-medium text-zinc-600">
-+                              <input
-+                                type="checkbox"
-+                                checked={!!newCo.credit_allowed}
-+                                onChange={(e) => setNewCo({ ...newCo, credit_allowed: e.target.checked ? 1 : 0 })}
-+                              />
-+                              {t("Credit allowed (city ledger)")}
-+                            </label>
-+                          </div>
-+                        </div>
-+                      )}
- 
+@@ -2258,7 +2471,7 @@ export function BookingDialog(props: {
+                             value={form.market_segment}
+                             onChange={(e) => set("market_segment", e.target.value)}
+                           >
+-                            <option value="">{form.company ? translate("Corporate") : "-"}</option>
++                            <option value="">{company ? translate("Corporate") : "-"}</option>
+                             {MARKET_SEGMENTS.map((m) => (
+                               <option key={m} value={m}>{translate(m)}</option>
+                             ))}
+@@ -2269,7 +2482,7 @@ export function BookingDialog(props: {
                        {moreRooms.length === 0 &&
                          (options?.experiences.length ?? 0) > 0 && (
                            <div>
@@ -968,7 +1070,7 @@ index e89afa9d..25f91eae 100644
                              <div className="flex flex-wrap gap-1.5">
                                {options?.experiences.map((x) => {
                                  const on = (addonQty[x.name] ?? 0) > 0
-@@ -2511,240 +2734,71 @@ export function BookingDialog(props: {
+@@ -2511,243 +2724,158 @@ export function BookingDialog(props: {
                </div>
              </div>
  
@@ -1256,6 +1358,93 @@ index e89afa9d..25f91eae 100644
            </div>
          )}
        </div>
++      {newCo && !company && coModal && (
++        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" aria-modal="true">
++          <div className="max-h-full w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-4 shadow-2xl">
++                        <div>
++                          <div className="mb-1 flex items-center justify-between text-xs">
++                            <span className="font-semibold text-zinc-800">
++                              {t("New company (accounts receivable)")}
++                              {newCo.gst_status && (
++                                <span
++                                  className={
++                                    "ml-2 rounded-full px-1.5 py-0.5 text-[10px] font-semibold " +
++                                    (newCo.gst_status.toLowerCase() === "active"
++                                      ? "bg-emerald-100 text-emerald-700"
++                                      : "bg-rose-100 text-rose-700")
++                                  }
++                                >
++                                  {newCo.gst_status}
++                                  {newCo.gst_registered_on ? ` · ${t("since")} ${newCo.gst_registered_on}` : ""}
++                                </span>
++                              )}
++                            </span>
++                            <span className="text-zinc-500">{t("Created when you confirm the booking")}</span>
++                          </div>
++                          {newCo.gst_status && newCo.gst_status.toLowerCase() !== "active" && (
++                            <p className="mb-1 text-xs font-medium text-rose-700">
++                              {t("This GST registration is not active. Credit is off for this company.")}
++                            </p>
++                          )}
++                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
++                            <div className="col-span-2">
++                              <Field label={t("Company name")}>
++                                <input className={inputCls} value={newCo.company_name} onChange={(e) => setNewCo({ ...newCo, company_name: e.target.value })} />
++                              </Field>
++                            </div>
++                            <Field label={t("GSTIN")}>
++                              <input className={inputCls + " bg-zinc-50 text-zinc-500"} readOnly tabIndex={-1} value={gstNumber} />
++                            </Field>
++                            <Field label={t("PAN number")}>
++                              <input className={inputCls + " bg-zinc-50 text-zinc-500"} readOnly tabIndex={-1} value={panFromGst} />
++                            </Field>
++                            <div className="col-span-2">
++                              <Field label={t("Address")}>
++                                <input className={inputCls} value={newCo.address_line ?? ""} onChange={(e) => setNewCo({ ...newCo, address_line: e.target.value })} />
++                              </Field>
++                            </div>
++                            <Field label={t("City")}>
++                              <input className={inputCls} value={newCo.city ?? ""} onChange={(e) => setNewCo({ ...newCo, city: e.target.value })} />
++                            </Field>
++                            <Field label={t("State")}>
++                              <input className={inputCls} value={newCo.state ?? ""} onChange={(e) => setNewCo({ ...newCo, state: e.target.value })} />
++                            </Field>
++                            <Field label={t("PIN code")}>
++                              <input className={inputCls} value={newCo.pincode ?? ""} onChange={(e) => setNewCo({ ...newCo, pincode: e.target.value })} />
++                            </Field>
++                            <Field label={t("Contact name")}>
++                              <input className={inputCls} value={newCo.contact_name ?? ""} onChange={(e) => setNewCo({ ...newCo, contact_name: e.target.value })} />
++                            </Field>
++                            <Field label={t("Contact phone")}>
++                              <input className={inputCls} value={newCo.contact_phone ?? ""} onChange={(e) => setNewCo({ ...newCo, contact_phone: e.target.value })} />
++                            </Field>
++                            <Field label={t("Contact email")}>
++                              <input className={inputCls} value={newCo.contact_email ?? ""} onChange={(e) => setNewCo({ ...newCo, contact_email: e.target.value })} />
++                            </Field>
++                            <label className="flex items-center gap-1.5 self-end pb-1 text-xs font-medium text-zinc-600">
++                              <input
++                                type="checkbox"
++                                checked={!!newCo.credit_allowed}
++                                onChange={(e) => setNewCo({ ...newCo, credit_allowed: e.target.checked ? 1 : 0 })}
++                              />
++                              {t("Credit allowed (city ledger)")}
++                            </label>
++                          </div>
++                        </div>
++            <div className="mt-3 flex justify-end gap-2">
++              <Button variant="outline" onClick={() => { setNewCo(null); setCoModal(false) }}>
++                {t("Skip - don't create a company")}
++              </Button>
++              <Button disabled={!newCo.company_name.trim()} onClick={() => setCoModal(false)}>
++                {t("Create with the booking")}
++              </Button>
++            </div>
++          </div>
++        </div>
++      )}
+       {guidedCheckIn && (
+         <CheckInDialog
+           reservation={guidedCheckIn}
 diff --git a/frontend/src/components/PhoneInput.tsx b/frontend/src/components/PhoneInput.tsx
 index f1bcc77f..bc792363 100644
 --- a/frontend/src/components/PhoneInput.tsx
