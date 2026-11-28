@@ -45,3 +45,46 @@ def set_internal_remarks(reservation: str, remarks: str = ""):
 	frappe.db.set_value("Reservation", reservation, "internal_remarks", remarks or None)
 	frappe.get_doc("Reservation", reservation).add_comment("Comment", _("Internal remarks updated: {0}").format(remarks or "-"))
 	return remarks
+
+
+@frappe.whitelist()
+@require_perm("Reservation", "view_stays")
+def group_bill(group_booking: str | None = None, folio: str | None = None):
+	"""One view of a group's money: the group folio's totals, and for every room what sits on the
+	group folio and what the guest owes on their own folio (extras)."""
+	if not group_booking and folio:
+		group_booking = frappe.db.get_value("Folio", folio, "group_booking")
+	if not group_booking:
+		frappe.throw(_("This folio is not part of a group."))
+	g = frappe.db.get_value(
+		"Group Booking", group_booking,
+		["name", "group_name", "check_in_date", "check_out_date", "status", "master_reservation", "master_pays"],
+		as_dict=True)
+	gf = frappe.db.get_value(
+		"Folio", {"group_booking": group_booking, "folio_type": "Group", "status": ["!=", "Cancelled"]},
+		["name", "status", "charges_total", "tax_total", "grand_total", "payments_total", "balance"],
+		as_dict=True, order_by="creation desc")
+	on_group = {}
+	if gf:
+		for r in frappe.get_all("Folio Charge", filters={"parent": gf.name}, fields=["reservation", "total"]):
+			on_group[r.reservation] = on_group.get(r.reservation, 0) + flt(r.total)
+	rooms = []
+	for r in frappe.get_all(
+			"Reservation", filters={"group_booking": group_booking, "status": ["not in", ["Cancelled", "No Show"]]},
+			fields=["name", "guest_name", "room", "room_type", "status"], order_by="creation asc"):
+		own = frappe.db.get_value("Folio", {"reservation": r.name, "folio_type": "Guest"}, ["name", "balance"], as_dict=True)
+		rooms.append({
+			"reservation": r.name, "guest": r.guest_name, "status": r.status,
+			"room": frappe.db.get_value("Room", r.room, "room_number") if r.room else None,
+			"room_type": frappe.db.get_value("Room Type", r.room_type, "room_type_name") if r.room_type else None,
+			"main": r.name == g.master_reservation,
+			"on_group_folio": round(on_group.get(r.name, 0), 2),
+			"own_folio": own.name if own else None, "own_balance": round(flt(own.balance), 2) if own else 0,
+		})
+	return {
+		"group": g, "folio": gf.name if gf else None, "folio_status": gf.status if gf else None,
+		"totals": {"charges": flt(gf.charges_total), "tax": flt(gf.tax_total), "total": flt(gf.grand_total),
+		           "paid": flt(gf.payments_total), "balance": flt(gf.balance)} if gf else None,
+		"unassigned": round(on_group.get(None, 0) + on_group.get("", 0), 2),
+		"rooms": rooms,
+	}
