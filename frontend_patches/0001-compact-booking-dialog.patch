@@ -33,7 +33,7 @@ index 1ed7312f..02eb6320 100644
            </div>
          </header>
 diff --git a/frontend/src/components/BookingDialog.tsx b/frontend/src/components/BookingDialog.tsx
-index e89afa9d..b87d1eb8 100644
+index e89afa9d..43d64e7b 100644
 --- a/frontend/src/components/BookingDialog.tsx
 +++ b/frontend/src/components/BookingDialog.tsx
 @@ -1,4 +1,3 @@
@@ -173,7 +173,16 @@ index e89afa9d..b87d1eb8 100644
    const [groupName, setGroupName] = useState("")
    const [moreQuotes, setMoreQuotes] = useState<(Quote | null)[]>([])
    const [addonQty, setAddonQty] = useState<Record<string, number>>({})
-@@ -253,14 +320,14 @@ export function BookingDialog(props: {
+@@ -242,6 +309,8 @@ export function BookingDialog(props: {
+       : null,
+   )
+   const [hits, setHits] = useState<GuestHit[]>([])
++  // returning guests whose phone number matches what is typed in the phone box
++  const [phoneHits, setPhoneHits] = useState<GuestHit[]>([])
+   // blacklist check for the profile this booking will attach to - asked of
+   // the server (picked profile, else the phone match create_booking uses)
+   const [alert, setAlert] = useState<GuestAlert | null>(null)
+@@ -253,14 +322,14 @@ export function BookingDialog(props: {
    const [creditReason, setCreditReason] = useState("")
    const creditAmount = quote?.amount_after_tax ?? 0
    useEffect(() => {
@@ -190,7 +199,7 @@ index e89afa9d..b87d1eb8 100644
          property: getCurrentProperty(),
          amount: creditAmount,
        })
-@@ -271,7 +338,7 @@ export function BookingDialog(props: {
+@@ -271,7 +340,7 @@ export function BookingDialog(props: {
        live = false
        clearTimeout(timer)
      }
@@ -199,7 +208,39 @@ index e89afa9d..b87d1eb8 100644
  
    // Walk-in: book + ID + room + payment + check-in on this one screen
    // (issue #97). Arrival is always today, one room, no waitlist.
-@@ -399,13 +466,6 @@ export function BookingDialog(props: {
+@@ -350,6 +419,31 @@ export function BookingDialog(props: {
+     return () => clearTimeout(t)
+   }, [form.guest_name, profile])
+ 
++  // returning guest by phone: the quickest way to find a profile at the desk
++  useEffect(() => {
++    const digits = form.phone.replace(/\D/g, "")
++    if (profile || digits.length < 7) {
++      setPhoneHits([])
++      return
++    }
++    const t = setTimeout(
++      () => guestSearch(digits).then(setPhoneHits).catch(() => setPhoneHits([])),
++      250,
++    )
++    return () => clearTimeout(t)
++  }, [form.phone, profile])
++  // a complete number that belongs to exactly one profile fills the empty name
++  useEffect(() => {
++    if (profile || phoneHits.length !== 1 || form.guest_name.trim()) return
++    // only when the whole number typed is the profile's number, never on a partial match
++    const h = phoneHits[0]
++    if (!h.phone || h.phone.replace(/\D/g, "") !== form.phone.replace(/\D/g, "")) return
++    setProfile(h)
++    setHits([])
++    setForm((f) => ({ ...f, guest_name: h.full_name, phone: h.phone ?? f.phone }))
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [phoneHits])
++
+   useEffect(() => {
+     const guest = profile?.name
+     const phone = form.phone && isPhoneComplete(form.phone, options?.property?.country)
+@@ -399,13 +493,6 @@ export function BookingDialog(props: {
      }
    }, [])
  
@@ -213,7 +254,7 @@ index e89afa9d..b87d1eb8 100644
    // a new booking cannot start in the past - the input's `min` is advisory
    // only (typed and pasted values bypass it), so gate the submit too
    const pastCheckIn = !!form.check_in_date && form.check_in_date < todayLocal()
-@@ -419,37 +479,9 @@ export function BookingDialog(props: {
+@@ -419,37 +506,9 @@ export function BookingDialog(props: {
        ? form.check_in_date
        : shiftDate(form.check_in_date, Math.max(1, form.nights))
  
@@ -254,7 +295,7 @@ index e89afa9d..b87d1eb8 100644
  
    // by the rules a save applies, so a type sold to stays with no room number
    // does not look free
-@@ -514,11 +546,11 @@ export function BookingDialog(props: {
+@@ -514,11 +573,11 @@ export function BookingDialog(props: {
          children: form.children,
          meal_plan: form.meal_plan || undefined,
          rate_plan: form.rate_plan || undefined,
@@ -268,7 +309,7 @@ index e89afa9d..b87d1eb8 100644
        })
          .then((q) => {
            setQuote(q)
-@@ -539,7 +571,7 @@ export function BookingDialog(props: {
+@@ -539,7 +598,7 @@ export function BookingDialog(props: {
      form.children,
      form.meal_plan,
      form.rate_plan,
@@ -277,7 +318,7 @@ index e89afa9d..b87d1eb8 100644
      form.voucher_code,
      // the agreed amount for guests above capacity rides the room night, so a
      // change to it has to re-quote - without this the panel kept showing the
-@@ -549,9 +581,153 @@ export function BookingDialog(props: {
+@@ -549,9 +608,153 @@ export function BookingDialog(props: {
      form.pets,
      checkOut,
      // a typed price re-quotes: the totals, tax and advance follow it
@@ -432,7 +473,7 @@ index e89afa9d..b87d1eb8 100644
    // quotes for the additional rooms
    useEffect(() => {
      if (moreRooms.length === 0 || badDate) {
-@@ -570,15 +746,15 @@ export function BookingDialog(props: {
+@@ -570,15 +773,15 @@ export function BookingDialog(props: {
                  children: r.children,
                  meal_plan: r.meal_plan || undefined,
                  rate_plan: form.rate_plan || undefined,
@@ -451,7 +492,7 @@ index e89afa9d..b87d1eb8 100644
  
    // walk-in: the actual rooms free tonight, clean ones first
    useEffect(() => {
-@@ -678,10 +854,9 @@ export function BookingDialog(props: {
+@@ -678,10 +881,9 @@ export function BookingDialog(props: {
            rate_plan: form.rate_plan || undefined,
            voucher_code: form.voucher_code || undefined,
            pets: form.pets || undefined,
@@ -464,7 +505,7 @@ index e89afa9d..b87d1eb8 100644
            blacklist_override_reason: blacklistOverride,
          })
          setDone({ ref: res.reservation, room: null, waitlist: true })
-@@ -697,8 +872,7 @@ export function BookingDialog(props: {
+@@ -697,8 +899,7 @@ export function BookingDialog(props: {
              adults: form.adults,
              children: form.children,
              meal_plan: form.meal_plan || undefined,
@@ -474,7 +515,7 @@ index e89afa9d..b87d1eb8 100644
            },
            ...moreRooms.map((r) => ({
              room_type: r.room_type,
-@@ -706,31 +880,36 @@ export function BookingDialog(props: {
+@@ -706,31 +907,36 @@ export function BookingDialog(props: {
              adults: r.adults,
              children: r.children,
              meal_plan: r.meal_plan || undefined,
@@ -517,7 +558,7 @@ index e89afa9d..b87d1eb8 100644
          })
          if (out.skipped.length > 0) {
            setError(
-@@ -760,9 +939,9 @@ export function BookingDialog(props: {
+@@ -760,9 +966,9 @@ export function BookingDialog(props: {
          rate_plan: form.rate_plan || undefined,
          voucher_code: form.voucher_code || undefined,
          pets: form.pets || undefined,
@@ -529,7 +570,7 @@ index e89afa9d..b87d1eb8 100644
          market_segment: form.market_segment || undefined,
          booked_by_name: onBehalf ? form.booked_by_name || undefined : undefined,
          booked_by_phone: onBehalf
-@@ -802,7 +981,11 @@ export function BookingDialog(props: {
+@@ -802,7 +1008,11 @@ export function BookingDialog(props: {
          credit_override_reason: creditOverride,
          ...viaArgs,
          marketing_consent: offers ? 1 : undefined,
@@ -542,7 +583,7 @@ index e89afa9d..b87d1eb8 100644
        })
        await addOthers(res.reservation)
        setDone({ ref: res.reservation, room: res.room })
-@@ -846,7 +1029,7 @@ export function BookingDialog(props: {
+@@ -846,7 +1056,7 @@ export function BookingDialog(props: {
          children: form.children,
          meal_plan: form.meal_plan || undefined,
          rate_plan: form.rate_plan || undefined,
@@ -551,7 +592,7 @@ index e89afa9d..b87d1eb8 100644
          voucher_code: form.voucher_code || undefined,
          id_type: walk.id_type || undefined,
          id_number: walk.id_number.trim() || undefined,
-@@ -859,7 +1042,11 @@ export function BookingDialog(props: {
+@@ -859,7 +1069,11 @@ export function BookingDialog(props: {
          ...slotArgs,
          blacklist_override_reason: blacklistOverride,
          ...viaArgs,
@@ -564,7 +605,7 @@ index e89afa9d..b87d1eb8 100644
          // book, assign and take the money now; the guided check-in
          // (property's required steps) finishes it right after
          defer_check_in: 1,
-@@ -893,26 +1080,51 @@ export function BookingDialog(props: {
+@@ -893,26 +1107,51 @@ export function BookingDialog(props: {
      form.over_capacity_guests > 0 ? form.over_capacity_charge : 0
    const extraNeedsReason =
      form.over_capacity_guests > 0 && !form.over_capacity_reason.trim()
@@ -630,7 +671,7 @@ index e89afa9d..b87d1eb8 100644
    const grandTotal = (() => {
      if (!quote) return 0
      const addonsGross = Object.entries(addonQty).reduce((s, [n, q]) => {
-@@ -954,6 +1166,8 @@ export function BookingDialog(props: {
+@@ -954,6 +1193,8 @@ export function BookingDialog(props: {
      badPhone ||
      badSlot ||
      !walk.room ||
@@ -639,7 +680,7 @@ index e89afa9d..b87d1eb8 100644
      payAmount < 0 ||
      (payAmount > 0 && !!cardProblem(walk.pay_mode, walk.pay_network, walk.pay_last4)) ||
      (!!walk.id_number.trim() && !walk.id_type)
-@@ -991,22 +1205,29 @@ export function BookingDialog(props: {
+@@ -991,22 +1232,29 @@ export function BookingDialog(props: {
        role="dialog"
        aria-modal="true"
        aria-label={(walkIn ? t("Walk-in") : t("New booking"))}
@@ -674,7 +715,7 @@ index e89afa9d..b87d1eb8 100644
                {getCurrentProperty()}
                <span className="text-zinc-300"> · </span>
                {walkIn
-@@ -1048,7 +1269,7 @@ export function BookingDialog(props: {
+@@ -1048,7 +1296,7 @@ export function BookingDialog(props: {
                ))}
              </div>
            )}
@@ -683,7 +724,7 @@ index e89afa9d..b87d1eb8 100644
              <X className="size-5" />
            </Button>
          </header>
-@@ -1190,21 +1411,21 @@ export function BookingDialog(props: {
+@@ -1190,21 +1438,21 @@ export function BookingDialog(props: {
              </div>
            </div>
          ) : (
@@ -711,14 +752,51 @@ index e89afa9d..b87d1eb8 100644
                    <Field label={t("Guest name")}>
                      <div className="relative">
                        <input
-@@ -1273,20 +1494,12 @@ export function BookingDialog(props: {
+@@ -1271,22 +1519,44 @@ export function BookingDialog(props: {
+                     )}
+                   </Field>
                    <Field label={t("Phone")}>
-                     <PhoneInput
-                       value={form.phone}
-+                      compact
-                       country={options?.property?.country}
-                       onChange={(v) => set("phone", v)}
-                     />
+-                    <PhoneInput
+-                      value={form.phone}
+-                      country={options?.property?.country}
+-                      onChange={(v) => set("phone", v)}
+-                    />
++                    <div className="relative">
++                      <PhoneInput
++                        value={form.phone}
++                        compact
++                        country={options?.property?.country}
++                        onChange={(v) => set("phone", v)}
++                      />
++                      {phoneHits.length > 0 && !profile && (
++                        <ul className="absolute z-10 mt-1 w-full overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-lg" role="listbox" aria-label={t("Guests with this phone number")}>
++                          {phoneHits.map((h) => (
++                            <li key={h.name}>
++                              <button
++                                type="button"
++                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-zinc-50"
++                                onClick={() => {
++                                  setProfile(h)
++                                  setPhoneHits([])
++                                  setHits([])
++                                  setForm((f) => ({ ...f, guest_name: h.full_name, phone: h.phone ?? f.phone }))
++                                }}
++                              >
++                                <span className="font-medium">{h.full_name}</span>
++                                {Boolean(h.blacklisted) && (
++                                  <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-rose-700">{t("Blacklisted")}</span>
++                                )}
++                                {Boolean(h.vip) && <Star className="size-3 fill-amber-400 text-amber-400" aria-label={t("VIP")} />}
++                                <span className="ml-auto text-xs text-zinc-400">
++                                  {h.phone ? `${h.phone} · ` : ""}
++                                  {tn(h.stays, "{n} stay", "{n} stays")}
++                                </span>
++                              </button>
++                            </li>
++                          ))}
++                        </ul>
++                      )}
++                    </div>
                    </Field>
                  </div>
 -                <Field label={t("Others staying (optional)")}>
@@ -733,7 +811,7 @@ index e89afa9d..b87d1eb8 100644
                  {blacklisted && (
                    <div
                      role="alert"
-@@ -1375,7 +1588,7 @@ export function BookingDialog(props: {
+@@ -1375,7 +1645,7 @@ export function BookingDialog(props: {
                  )}
  
                  {walkIn && (
@@ -742,7 +820,7 @@ index e89afa9d..b87d1eb8 100644
                      <Field label={t("ID type")}>
                        <select
                          className={inputCls}
-@@ -1413,7 +1626,8 @@ export function BookingDialog(props: {
+@@ -1413,7 +1683,8 @@ export function BookingDialog(props: {
                    </div>
                  )}
  
@@ -752,7 +830,7 @@ index e89afa9d..b87d1eb8 100644
                  <Field label={t("Room type")}>
                    <select
                      className={inputCls}
-@@ -1442,29 +1656,13 @@ export function BookingDialog(props: {
+@@ -1442,29 +1713,13 @@ export function BookingDialog(props: {
                    >
                      {options?.room_types.map((rt) => (
                        <option key={rt.name} value={rt.name}>
@@ -784,7 +862,7 @@ index e89afa9d..b87d1eb8 100644
                  {walkIn && (
                    <Field label={t("Room")}>
                      <select
-@@ -1506,12 +1704,38 @@ export function BookingDialog(props: {
+@@ -1506,12 +1761,38 @@ export function BookingDialog(props: {
                      })()}
                    </Field>
                  )}
@@ -824,7 +902,7 @@ index e89afa9d..b87d1eb8 100644
                  >
                    {([false, true] as const).map((du) => (
                      <button
-@@ -1524,7 +1748,7 @@ export function BookingDialog(props: {
+@@ -1524,7 +1805,7 @@ export function BookingDialog(props: {
                          if (du) setMoreRooms([])
                        }}
                        className={
@@ -833,7 +911,7 @@ index e89afa9d..b87d1eb8 100644
                          (dayUse === du
                            ? "bg-white text-brand-800 shadow-sm"
                            : "text-zinc-500 hover:text-zinc-700")
-@@ -1534,8 +1758,7 @@ export function BookingDialog(props: {
+@@ -1534,8 +1815,7 @@ export function BookingDialog(props: {
                      </button>
                    ))}
                  </div>
@@ -843,7 +921,7 @@ index e89afa9d..b87d1eb8 100644
                    <Field label={t("Check-in")}>
                      <input
                        type="date"
-@@ -1658,192 +1881,237 @@ export function BookingDialog(props: {
+@@ -1658,192 +1938,237 @@ export function BookingDialog(props: {
                    </Field>
                  </div>
  
@@ -888,8 +966,7 @@ index e89afa9d..b87d1eb8 100644
 +                  ) : null}
 +                  {selectedRt && extraBeds > 0 && (
 +                    <label className="flex items-center gap-1.5 pb-1 text-xs font-medium text-zinc-600">
-                       <input
--                        type="time"
++                      <input
 +                        type="checkbox"
 +                        checked={extraOpen}
 +                        onChange={(e) => {
@@ -908,7 +985,8 @@ index e89afa9d..b87d1eb8 100644
 +                {selectedRt && extraBeds > 0 && extraOpen && (
 +                  <div className="grid grid-cols-2 gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 sm:grid-cols-4">
 +                    <Field label={t("Extra guests")}>
-+                      <input
+                       <input
+-                        type="time"
 +                        type="number"
 +                        min={0}
 +                        max={extraBeds}
@@ -1240,7 +1318,7 @@ index e89afa9d..b87d1eb8 100644
                        {t("Payment")}
                      </h3>
                      <div
-@@ -1859,7 +2127,7 @@ export function BookingDialog(props: {
+@@ -1859,7 +2184,7 @@ export function BookingDialog(props: {
                            aria-checked={walk.pay_mode === m}
                            onClick={() => setW("pay_mode", m)}
                            className={
@@ -1249,7 +1327,7 @@ index e89afa9d..b87d1eb8 100644
                              (walk.pay_mode === m
                                ? "border-brand-600 bg-brand-50 text-brand-800"
                                : "border-zinc-200 text-zinc-600 hover:border-zinc-300")
-@@ -1873,7 +2141,7 @@ export function BookingDialog(props: {
+@@ -1873,7 +2198,7 @@ export function BookingDialog(props: {
                        <CardNetworkPicker size="md" network={walk.pay_network} last4={walk.pay_last4}
                          onChange={(patch) => setWalk((w) => ({ ...w, ...(patch.network !== undefined ? { pay_network: patch.network } : {}), ...(patch.last4 !== undefined ? { pay_last4: patch.last4 } : {}) }))} />
                      )}
@@ -1258,7 +1336,7 @@ index e89afa9d..b87d1eb8 100644
                        <Field label={t("Amount collected")}>
                          <input
                            type="number"
-@@ -1887,7 +2155,7 @@ export function BookingDialog(props: {
+@@ -1887,7 +2212,7 @@ export function BookingDialog(props: {
                              setW("pay_amount", e.target.value)
                            }}
                          />
@@ -1267,7 +1345,7 @@ index e89afa9d..b87d1eb8 100644
                            {payAmount <= 0
                              ? t("Nothing collected now - the full amount stays on the bill.")
                              : payAmount < grandTotal
-@@ -1913,200 +2181,94 @@ export function BookingDialog(props: {
+@@ -1913,200 +2238,94 @@ export function BookingDialog(props: {
  
                  {!walkIn && (<>
                  {moreRooms.length > 0 && (
@@ -1550,7 +1628,7 @@ index e89afa9d..b87d1eb8 100644
                    onClick={() =>
                      setMoreRooms((rs) => [
                        ...rs,
-@@ -2117,6 +2279,7 @@ export function BookingDialog(props: {
+@@ -2117,6 +2336,7 @@ export function BookingDialog(props: {
                          meal_plan: form.meal_plan,
                          guest_name: "",
                          count: 1,
@@ -1558,7 +1636,7 @@ index e89afa9d..b87d1eb8 100644
                        },
                      ])
                    }
-@@ -2137,7 +2300,7 @@ export function BookingDialog(props: {
+@@ -2137,7 +2357,7 @@ export function BookingDialog(props: {
                    </button>
                  )}
  
@@ -1567,7 +1645,7 @@ index e89afa9d..b87d1eb8 100644
                    <Field label={translate("Booked via")}>
                      <select
                        className={inputCls}
-@@ -2157,6 +2320,16 @@ export function BookingDialog(props: {
+@@ -2157,6 +2377,16 @@ export function BookingDialog(props: {
                        <option value="other">{translate("Other site…")}</option>
                      </select>
                    </Field>
@@ -1584,7 +1662,7 @@ index e89afa9d..b87d1eb8 100644
                    {via.site === "other" && (
                      <Field label={translate("Site name")}>
                        <input
-@@ -2225,8 +2398,8 @@ export function BookingDialog(props: {
+@@ -2225,8 +2455,8 @@ export function BookingDialog(props: {
                          <Field label={translate("Company (bill corporate)")}>
                            <select
                              className={inputCls}
@@ -1595,7 +1673,7 @@ index e89afa9d..b87d1eb8 100644
                            >
                              <option value="">-</option>
                              {options?.companies.map((c) => (
-@@ -2258,7 +2431,7 @@ export function BookingDialog(props: {
+@@ -2258,7 +2488,7 @@ export function BookingDialog(props: {
                              value={form.market_segment}
                              onChange={(e) => set("market_segment", e.target.value)}
                            >
@@ -1604,7 +1682,7 @@ index e89afa9d..b87d1eb8 100644
                              {MARKET_SEGMENTS.map((m) => (
                                <option key={m} value={m}>{translate(m)}</option>
                              ))}
-@@ -2269,7 +2442,7 @@ export function BookingDialog(props: {
+@@ -2269,7 +2499,7 @@ export function BookingDialog(props: {
                        {moreRooms.length === 0 &&
                          (options?.experiences.length ?? 0) > 0 && (
                            <div>
@@ -1613,7 +1691,7 @@ index e89afa9d..b87d1eb8 100644
                              <div className="flex flex-wrap gap-1.5">
                                {options?.experiences.map((x) => {
                                  const on = (addonQty[x.name] ?? 0) > 0
-@@ -2511,243 +2684,235 @@ export function BookingDialog(props: {
+@@ -2511,243 +2741,235 @@ export function BookingDialog(props: {
                </div>
              </div>
  
