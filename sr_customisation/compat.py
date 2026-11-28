@@ -30,6 +30,7 @@ def check():
 		"create_booking": {"property", "room_type", "check_in_date", "check_out_date", "guest_name", "company"},
 		"create_group_booking": {"property", "group_name", "check_in_date", "check_out_date", "rooms", "guest_name", "group_type", "master_index", "master_pays"},
 		"create_group_with_rooming_list": {"property", "group_name", "check_in_date", "check_out_date", "blocks", "guests", "master_pays", "quotation_only"},
+		"save_group_blocks": {"group_booking", "blocks", "cutoff_date", "status", "attrition_pct", "deposit_due"},
 		"group_price_preview": {"property", "check_in_date", "check_out_date", "blocks"},
 		"walk_in": {"property", "room_type", "room", "check_out_date", "guest_name"},
 	}.items():

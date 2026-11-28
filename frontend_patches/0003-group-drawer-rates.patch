@@ -1,0 +1,213 @@
+diff --git a/frontend/src/components/GroupControl.tsx b/frontend/src/components/GroupControl.tsx
+index 8db433f2..f2aa025e 100644
+--- a/frontend/src/components/GroupControl.tsx
++++ b/frontend/src/components/GroupControl.tsx
+@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
+ import { Link } from "react-router-dom"
+ import { Plus, Star, Trash2 } from "lucide-react"
+ 
+-import { call, newIdempotencyKey } from "../lib/api"
++import { call, getCurrentProperty, newIdempotencyKey } from "../lib/api"
+ import { useRealtime } from "../lib/realtime"
+ import { serverError, type Row } from "../lib/resource"
+ import LinkedRecords from "./LinkedRecords"
+@@ -102,7 +102,21 @@ interface Detail {
+ interface BlockDraft {
+   room_type: string
+   rooms_blocked: string
++  /** the rate Kamra holds, in the property's own tax basis */
+   block_rate: string
++  /** a rate typed on screen (with or without tax), not saved yet */
++  typed?: string
++}
++
++/** system rate and the front desk discount limit for a room type (sr_customisation) */
++interface RateCtx {
++  system_net: number
++  system_incl: number
++  tax_percent: number
++  property_includes_tax: boolean
++  limit_percent: number
++  approvers: string[]
++  exempt: boolean
+ }
+ 
+ /** one room's outcome from a group action (kamra.api.group_* / group_checkout) */
+@@ -185,6 +199,32 @@ export default function GroupControl({
+   const [newDates, setNewDates] = useState({ check_in_date: "", check_out_date: "" })
+   const [notice, setNotice] = useState<string | null>(null)
+   const namesDirty = useRef(false)
++  // group rates: typed with or without tax, against each room type's system rate
++  const [rateMode, setRateMode] = useState<"Included" | "Excluded">("Excluded")
++  const [ctxByType, setCtxByType] = useState<Record<string, RateCtx>>({})
++  const [approver, setApprover] = useState("")
++  const [discReason, setDiscReason] = useState("")
++  const typeKey = Array.from(new Set(blocks.map((b) => b.room_type).filter(Boolean))).join(",")
++  const groupIn = d?.group.check_in_date
++  const groupOut = d?.group.check_out_date
++  useEffect(() => {
++    const types = typeKey ? typeKey.split(",") : []
++    if (!types.length || !groupIn || !groupOut) {
++      setCtxByType({})
++      return
++    }
++    let live = true
++    Promise.all(
++      types.map((rt) =>
++        call<RateCtx>("sr_customisation.rates.rate_context", {
++          property: getCurrentProperty(), room_type: rt, check_in_date: groupIn, check_out_date: groupOut, adults: 2, children: 0,
++        }).then((c) => [rt, c] as const).catch(() => null),
++      ),
++    ).then((rs) => live && setCtxByType(Object.fromEntries(rs.filter((r): r is readonly [string, RateCtx] => !!r))))
++    return () => {
++      live = false
++    }
++  }, [typeKey, groupIn, groupOut])
+ 
+   const load = useCallback(() => {
+     call<Detail>("kamra.api.group_detail", { group_booking: name })
+@@ -235,14 +275,17 @@ export default function GroupControl({
+ 
+   const saveBlocks = (status?: string) =>
+     act(async () => {
+-      await call("kamra.api.save_group_blocks", {
++      await call("sr_customisation.rates.save_group_blocks", {
+         group_booking: name,
++        agreed_rate_tax_mode: rateMode,
++        ...(overRows.length > 0 ? { rate_approved_by: approver, rate_discount_reason: discReason.trim() } : {}),
+         blocks: blocks
+           .filter((b) => b.room_type && Number(b.rooms_blocked) > 0)
+           .map((b) => ({
+             room_type: b.room_type,
+             rooms_blocked: Number(b.rooms_blocked),
+             block_rate: Number(b.block_rate) || 0,
++            typed_rate: b.typed ? Number(b.typed) : undefined,
+           })),
+         cutoff_date: cutoff || null,
+         status: status ?? null,
+@@ -274,6 +317,32 @@ export default function GroupControl({
+ 
+   const g = d.group
+   const list = d.rooming_list
++  // the held rate shown the way it is being typed (with or without tax)
++  const heldNet = (b: BlockDraft, c?: RateCtx) => {
++    const stored = Number(b.block_rate) || 0
++    return !stored || !c ? stored : c.property_includes_tax ? stored / (1 + c.tax_percent / 100) : stored
++  }
++  const shownRate = (b: BlockDraft) => {
++    if (b.typed !== undefined) return b.typed
++    const c = ctxByType[b.room_type]
++    const net = heldNet(b, c)
++    if (!net) return ""
++    return String(Math.round((rateMode === "Included" && c ? net * (1 + c.tax_percent / 100) : net) * 100) / 100)
++  }
++  const rowPct = (b: BlockDraft): number | null => {
++    const c = ctxByType[b.room_type]
++    if (!c || c.system_net <= 0) return null
++    const typed = Number(b.typed)
++    const net = b.typed !== undefined && typed > 0
++      ? rateMode === "Included" ? typed / (1 + c.tax_percent / 100) : typed
++      : heldNet(b, c)
++    return net ? (1 - net / c.system_net) * 100 : null
++  }
++  const anyCtx = Object.values(ctxByType)[0]
++  const limitPct = anyCtx?.limit_percent ?? 10
++  // only a rate changed on this screen needs an approver
++  const overRows = blocks.flatMap((b, i) => (b.typed && (rowPct(b) ?? 0) > limitPct + 1e-9 ? [i + 1] : []))
++  const rateNeedsApproval = overRows.length > 0 && !anyCtx?.exempt && (!approver || !discReason.trim())
+   const active = (r: Guest) => r.status === "Confirmed" || r.status === "Checked In"
+   // every room with a guest, including those who have already checked out
+   const namedCount = list.filter((r) => active(r) || r.status === "Checked Out").length
+@@ -797,7 +866,20 @@ export default function GroupControl({
+       {shownTab === "rooms" && (
+         <div className="space-y-4">
+           <div>
+-            <h3 className={sectionTitle}>{translate("Rooms kept for this group")}</h3>
++            <div className="mb-2 flex items-center justify-between gap-2">
++              <h3 className={sectionTitle + " mb-0"}>{translate("Rooms kept for this group")}</h3>
++              <div className="flex items-center gap-2 text-[11px] font-medium text-zinc-600">
++                {translate("Group rate is typed")}
++                <div role="radiogroup" aria-label={translate("Tax")} className="flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5 text-xs">
++                  {(["Included", "Excluded"] as const).map((m) => (
++                    <button key={m} type="button" role="radio" aria-checked={rateMode === m} onClick={() => setRateMode(m)}
++                      className={"rounded px-2 py-0.5 font-medium " + (rateMode === m ? "bg-white text-brand-800 shadow-sm" : "text-zinc-500 hover:text-zinc-700")}>
++                      {m === "Included" ? translate("incl. tax") : translate("excl. tax")}
++                    </button>
++                  ))}
++                </div>
++              </div>
++            </div>
+             <div className="space-y-2">
+               {blocks.map((b, i) => {
+                 const p = d.pickup.find((x) => x.room_type === b.room_type)
+@@ -818,13 +900,27 @@ export default function GroupControl({
+                       <input type="number" min={0} className={`${inputSm} w-20`} value={b.rooms_blocked}
+                         onChange={(e) => setBlocks((bs) => bs.map((x, j) => (j === i ? { ...x, rooms_blocked: e.target.value } : x)))} />
+                     </label>
++                    <label className="flex items-center gap-1 text-xs text-zinc-500">
++                      {translate("System rate")}
++                      <input className={`${inputSm} w-24 bg-zinc-50 text-zinc-500`} readOnly tabIndex={-1}
++                        value={ctxByType[b.room_type] ? fmtAmount(rateMode === "Included" ? ctxByType[b.room_type].system_incl : ctxByType[b.room_type].system_net) : ""} />
++                    </label>
+                     <label className="flex items-center gap-1 text-xs text-zinc-500">
+                       {translate("Group rate / night")}
+-                      <input type="number" min={0} className={`${inputSm} w-28`} placeholder={translate("Normal price")} value={b.block_rate}
+-                        disabled={!d.can_set_rate}
+-                        title={d.can_set_rate ? undefined : translate("Only a Revenue Manager or Hotel Admin can set a group rate.")}
+-                        onChange={(e) => setBlocks((bs) => bs.map((x, j) => (j === i ? { ...x, block_rate: e.target.value } : x)))} />
++                      <input className={`${inputSm} w-28`} inputMode="decimal" placeholder={translate("Normal price")} value={shownRate(b)}
++                        onChange={(e) => {
++                          const v = e.target.value.replace(/[^0-9.]/g, "")
++                          if (/^\d*\.?\d{0,2}$/.test(v)) setBlocks((bs) => bs.map((x, j) => (j === i ? { ...x, typed: v } : x)))
++                        }} />
+                     </label>
++                    {(() => {
++                      const pc = rowPct(b)
++                      return (
++                        <span className={"text-xs font-medium " + (pc === null ? "text-zinc-400" : b.typed && pc > limitPct + 1e-9 ? "text-amber-700" : "text-zinc-500")}>
++                          {pc === null ? "" : pc > 0.05 ? translate("{pct}% below", { pct: pc.toFixed(1) }) : pc < -0.05 ? translate("{pct}% ABOVE", { pct: (-pc).toFixed(1) }) : translate("equal")}
++                        </span>
++                      )
++                    })()}
+                     {p && (
+                       <div className="flex min-w-40 flex-1 items-center gap-2">
+                         <div className="h-2 flex-1 overflow-hidden rounded-full bg-zinc-100">
+@@ -848,6 +944,26 @@ export default function GroupControl({
+                 )
+               })}
+             </div>
++            {overRows.length > 0 && (
++              <div className="mt-2 grid gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 sm:grid-cols-6">
++                <p className="text-xs font-medium text-amber-800 sm:col-span-6">
++                  {translate("{rows} above the {pct}% front desk limit. One approver and reason cover them all.", {
++                    rows: (overRows.length > 1 ? translate("Rows ") : translate("Row ")) + overRows.join(", "), pct: String(limitPct),
++                  })}
++                </p>
++                <label className="block sm:col-span-2">
++                  <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{anyCtx?.exempt ? translate("Approved by (optional)") : translate("Approved by")}</span>
++                  <select className={`${inputSm} w-full`} value={approver} onChange={(e) => setApprover(e.target.value)}>
++                    <option value="">{translate("Select")}</option>
++                    {(anyCtx?.approvers ?? []).map((n) => <option key={n} value={n}>{n}</option>)}
++                  </select>
++                </label>
++                <label className="block sm:col-span-4">
++                  <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{translate("Reason for discount")}</span>
++                  <input className={`${inputSm} w-full`} value={discReason} onChange={(e) => setDiscReason(e.target.value)} />
++                </label>
++              </div>
++            )}
+             <Button variant="outline" className="mt-2"
+               onClick={() => setBlocks((bs) => [...bs, { room_type: "", rooms_blocked: "", block_rate: "" }])}>
+               <Plus className="size-4" />{translate("Add room type")}
+@@ -872,9 +988,9 @@ export default function GroupControl({
+             </label>
+           </div>
+           <div className="flex flex-wrap gap-2">
+-            <Button disabled={busy} onClick={() => saveBlocks()}>{translate("Save changes")}</Button>
++            <Button disabled={busy || rateNeedsApproval} onClick={() => saveBlocks()}>{translate("Save changes")}</Button>
+             {g.status === "Open" && (
+-              <Button variant="outline" disabled={busy} onClick={() => saveBlocks("Confirmed")}>{translate("Confirm booking")}</Button>
++              <Button variant="outline" disabled={busy || rateNeedsApproval} onClick={() => saveBlocks("Confirmed")}>{translate("Confirm booking")}</Button>
+             )}
+           </div>
+ 

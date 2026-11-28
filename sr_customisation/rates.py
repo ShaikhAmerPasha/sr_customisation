@@ -75,7 +75,7 @@ def _convert(property, room_type, typed: float, mode: str):
 @frappe.whitelist()
 def rate_context(property, room_type, check_in_date, check_out_date, adults=2, children=0, company=None, meal_plan=None):
 	"""What the screen needs: system rate in both bases, the limit, the approvers."""
-	from kamra.pricing import room_net_rate, room_displayed_rate
+	from kamra.pricing import rates_include_tax, room_net_rate, room_displayed_rate
 	nights = max(date_diff(check_out_date, check_in_date), 1)
 	total, _q = _system_net_total(property, room_type, check_in_date, check_out_date, adults, children, company)
 	net = total / nights
@@ -89,6 +89,7 @@ def rate_context(property, room_type, check_in_date, check_out_date, adults=2, c
 		"meal_net": round(m_net, 2),
 		"meal_incl": round(m_gross, 2),
 		"tax_percent": float(gst),
+		"property_includes_tax": bool(rates_include_tax(property)),
 		"limit_percent": _limit(property),
 		"approvers": _approvers(property),
 		"exempt": bool(_exempt()),
@@ -369,4 +370,44 @@ def create_group_with_rooming_list(**kw):
 		if approver:
 			text += " " + _("Approved by {0}: {1}").format(approver, reason or "-")
 		frappe.get_doc("Group Booking", g).add_comment("Comment", text)
+	return out
+
+
+@frappe.whitelist(methods=["POST"])
+def save_group_blocks(**kw):
+	"""Kamra's save of a group's room blocks, where a row edited on screen carries `typed_rate`
+	(with or without tax, per `agreed_rate_tax_mode`). Checked against the front desk limit."""
+	kw.pop("cmd", None)
+	extra = {k: kw.pop(k, None) for k in _GROUP_EXTRA}
+	gb = frappe.db.get_value("Group Booking", kw["group_booking"],
+	                         ["property", "check_in_date", "check_out_date", "company"], as_dict=True)
+	blocks = frappe.parse_json(kw["blocks"]) if isinstance(kw.get("blocks"), str) else kw.get("blocks") or []
+	infos = []
+	for b in blocks:
+		typed = flt(b.pop("typed_rate", 0))
+		if typed > 0 and b.get("room_type"):
+			info = _agreed_info(gb.property, b["room_type"], str(gb.check_in_date), str(gb.check_out_date), 2, 0, None,
+			                    gb.company, typed, extra.get("agreed_rate_tax_mode"))
+			b["block_rate"] = info["shown"]
+			infos.append(info)
+	kw["blocks"] = blocks
+	approver = reason = None
+	if infos:
+		approver, reason = _enforce(gb.property, infos, extra)
+		frappe.flags.sr_group_rate_ok = True
+	try:
+		out = kamra_api.save_group_blocks(**kw)
+	finally:
+		frappe.flags.sr_group_rate_ok = None
+	if infos:
+		from frappe.utils import fmt_money
+
+		frappe.db.set_value("Group Booking", kw["group_booking"], {
+			"sr_rate_tax_mode": infos[0]["mode"], "rate_approved_by": approver, "rate_discount_reason": reason})
+		text = _("Group rate changed to {0}, tax {1}; largest discount {2}% against the system rate.").format(
+			", ".join(fmt_money(i["typed"]) for i in infos), _(infos[0]["mode"].lower()),
+			round(max(i["discount_pct"] for i in infos), 1))
+		if approver:
+			text += " " + _("Approved by {0}: {1}").format(approver, reason or "-")
+		frappe.get_doc("Group Booking", kw["group_booking"]).add_comment("Comment", text)
 	return out
