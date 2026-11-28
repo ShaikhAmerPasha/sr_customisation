@@ -202,5 +202,16 @@
   "insert_after": "booking_type",
   "module": "SR Customisation",
   "description": "Staff only. Never shown to the guest."
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-sr_discount_percent",
+  "dt": "Reservation",
+  "fieldname": "sr_discount_percent",
+  "fieldtype": "Percent",
+  "label": "Discount below system rate",
+  "read_only": 1,
+  "insert_after": "sr_agreed_rate_typed",
+  "module": "SR Customisation"
  }
 ]

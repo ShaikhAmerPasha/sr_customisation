@@ -143,7 +143,8 @@ def _save(res, info, extra, company=None):
 	vals = {}
 	if info:
 		vals.update(sr_system_rate=info["system_net"], sr_rate_tax_mode=info["mode"],
-		            sr_agreed_rate_typed=info["typed"], rate_approved_by=info["approver"],
+		            sr_agreed_rate_typed=info["typed"], sr_discount_percent=info["discount_pct"],
+		            rate_approved_by=info["approver"],
 		            rate_discount_reason=info["reason"])
 	gst = (extra.get("gst_number") or "").strip().upper()
 	if gst:

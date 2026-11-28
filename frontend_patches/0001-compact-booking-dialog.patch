@@ -1577,6 +1577,150 @@ index f1bcc77f..bc792363 100644
            {local.length}/{max}
          </span>
        </div>
+diff --git a/frontend/src/components/SrBookingNotes.tsx b/frontend/src/components/SrBookingNotes.tsx
+new file mode 100644
+index 00000000..3b94746e
+--- /dev/null
++++ b/frontend/src/components/SrBookingNotes.tsx
+@@ -0,0 +1,138 @@
++import { useCallback, useEffect, useState } from "react"
++import { ReceiptText } from "lucide-react"
++import { call } from "../lib/api"
++import { serverError } from "../lib/resource"
++import { Button } from "./ui/button"
++import { cur, fmtAmount } from "../lib/money"
++import { t as translate, useUILanguage } from "../lib/i18n"
++
++interface Extras {
++  agreed_rate: number | null
++  tax_mode: "Included" | "Excluded" | null
++  meal_included: boolean
++  system_rate: number | null
++  discount_pct: number | null
++  approved_by: string | null
++  reason: string | null
++  gst_number: string | null
++  pan_number: string | null
++  internal_remarks: string
++}
++
++function Item(props: { label: string; value: React.ReactNode }) {
++  return (
++    <div>
++      <dt className="text-xs text-zinc-400">{translate(props.label)}</dt>
++      <dd className="mt-0.5 text-sm text-zinc-800">{props.value || "-"}</dd>
++    </div>
++  )
++}
++
++/** Agreed rate, discount approval, GST and internal remarks of a stay (sr_customisation). */
++export default function SrBookingNotes({ reservation }: { reservation: string }) {
++  useUILanguage()
++  const [x, setX] = useState<Extras | null>(null)
++  const [remarks, setRemarks] = useState("")
++  const [dirty, setDirty] = useState(false)
++  const [busy, setBusy] = useState(false)
++  const [error, setError] = useState<string | null>(null)
++
++  const load = useCallback(() => {
++    call<Extras>("sr_customisation.stay_notes.reservation_extras", { reservation })
++      .then((r) => {
++        setX(r)
++        setRemarks(r.internal_remarks)
++        setDirty(false)
++      })
++      .catch(() => setX(null))
++  }, [reservation])
++  useEffect(() => load(), [load])
++
++  if (!x) return null
++  const hasRate = x.agreed_rate !== null
++
++  async function save() {
++    setBusy(true)
++    setError(null)
++    try {
++      await call("sr_customisation.stay_notes.set_internal_remarks", { reservation, remarks })
++      load()
++    } catch (e) {
++      setError(serverError(e))
++    } finally {
++      setBusy(false)
++    }
++  }
++
++  return (
++    <div className="rounded-xl border border-zinc-200 bg-white p-4">
++      <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-700">
++        <span className="text-zinc-400">
++          <ReceiptText className="size-4" />
++        </span>
++        {translate("Rate and notes")}
++      </div>
++      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
++        {hasRate && (
++          <>
++            <Item
++              label="Agreed rate / night"
++              value={
++                <>
++                  {cur()}
++                  {fmtAmount(x.agreed_rate)}
++                  <span className="block text-xs text-zinc-500">
++                    {x.tax_mode === "Included" ? translate("tax included") : translate("tax excluded")}
++                    {x.meal_included ? ` · ${translate("meal included")}` : ""}
++                  </span>
++                </>
++              }
++            />
++            <Item
++              label="System rate (before tax)"
++              value={
++                x.system_rate !== null && (
++                  <>
++                    {cur()}
++                    {fmtAmount(x.system_rate)}
++                    {x.discount_pct !== null && Math.abs(x.discount_pct) > 0.05 && (
++                      <span className={"block text-xs " + (x.discount_pct > 0 ? "text-amber-700" : "text-zinc-500")}>
++                        {x.discount_pct > 0
++                          ? translate("{pct}% below system rate", { pct: x.discount_pct.toFixed(1) })
++                          : translate("{pct}% ABOVE the system rate - check the amount", { pct: (-x.discount_pct).toFixed(1) })}
++                      </span>
++                    )}
++                  </>
++                )
++              }
++            />
++            {x.approved_by && <Item label="Discount approved by" value={x.approved_by} />}
++            {x.reason && <Item label="Reason for discount" value={x.reason} />}
++          </>
++        )}
++        <Item label="GST number" value={x.gst_number} />
++        <Item label="PAN number" value={x.pan_number} />
++      </dl>
++      <label className="mt-3 block">
++        <span className="text-xs text-zinc-400">{translate("Internal remarks")}</span>
++        <textarea
++          value={remarks}
++          rows={2}
++          maxLength={2000}
++          placeholder={translate("Staff only - the guest never sees this")}
++          onChange={(e) => {
++            setRemarks(e.target.value)
++            setDirty(true)
++          }}
++          className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
++        />
++      </label>
++      {dirty && (
++        <Button variant="outline" className="mt-2" disabled={busy} onClick={() => void save()}>
++          {translate("Save remarks")}
++        </Button>
++      )}
++      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
++    </div>
++  )
++}
 diff --git a/frontend/src/lib/api.ts b/frontend/src/lib/api.ts
 index 3870d6a8..6e5448d1 100644
 --- a/frontend/src/lib/api.ts
@@ -1591,6 +1735,28 @@ index 3870d6a8..6e5448d1 100644
  }
  
  export const getQuote = (params: QuoteParams) =>
+diff --git a/frontend/src/screens/ReservationDetail.tsx b/frontend/src/screens/ReservationDetail.tsx
+index f5912850..b62f6906 100644
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -44,6 +44,7 @@ import CheckOutDialog from "../components/CheckOutDialog"
+ import CheckInDialog from "../components/CheckInDialog"
+ import StayInstructions from "../components/StayInstructions"
+ import StayRates from "../components/StayRates"
++import SrBookingNotes from "../components/SrBookingNotes"
+ import ChangeGuestDialog from "../components/ChangeGuestDialog"
+ import { useAuth } from "../lib/auth"
+ import { cur, fmtAmount } from "../lib/money"
+@@ -635,6 +636,9 @@ export default function ReservationDetail({
+         )}
+       </div>
+ 
++      {/* agreed rate, discount approval, GST and internal remarks (sr_customisation) */}
++      <SrBookingNotes reservation={name} />
++
+       {/* special requests - editable */}
+       <Card icon={<FileText className="size-4" />} title={translate("Special requests")}>
+         <textarea
 diff --git a/frontend/src/screens/configs.ts b/frontend/src/screens/configs.ts
 index b05bd5a2..31eac8d8 100644
 --- a/frontend/src/screens/configs.ts
