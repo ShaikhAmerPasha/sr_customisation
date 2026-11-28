@@ -119,7 +119,7 @@ def _qr_text(img) -> str | None:
 	return None
 
 
-def _ocr_lines(img) -> list[str]:
+def _run_ocr(img) -> list[str]:
 	global _ocr
 	if _ocr is None:
 		from rapidocr_onnxruntime import RapidOCR
@@ -131,6 +131,26 @@ def _ocr_lines(img) -> list[str]:
 	# top to bottom, then left to right; boxes on the same text line share a y within a few pixels
 	rows = sorted(result, key=lambda r: (round(min(p[1] for p in r[0]) / 12), min(p[0] for p in r[0])))
 	return [r[1].strip() for r in rows if r[1].strip()]
+
+
+def _ocr_lines(img) -> list[str]:
+	"""OCR the photo; when it finds little, try again with cleaned-up copies (webcam photos of a card in poor
+	light, light text on a dark card). Stops at the first copy that gives enough text."""
+	import cv2
+
+	lines = _run_ocr(img)
+	if len(lines) >= 3:
+		return lines
+	gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+	clahe = cv2.createCLAHE(3.0, (8, 8)).apply(gray)
+	best = lines
+	for variant in (clahe, cv2.resize(clahe, None, fx=1.6, fy=1.6, interpolation=cv2.INTER_CUBIC), 255 - gray):
+		got = _run_ocr(variant)
+		if len(got) > len(best):
+			best = got
+		if len(best) >= 3:
+			break
+	return best
 
 
 # --- card parsers -----------------------------------------------------------------------------------
@@ -213,15 +233,22 @@ def _parse_pan(lines: list[str], flat: str) -> dict | None:
 
 def _parse_dl(lines: list[str], flat: str) -> dict | None:
 	m = re.search(r"\b([A-Z]{2})[\s\-]?(\d{2})[\s\-]?((?:19|20)\d{2})[\s\-]?(\d{7})\b", flat.upper())
-	if not m:
+	words = re.search(r"driving\s*licen[cs]e|licen[cs]ing\s*authority|val[i1]?d\s*thro\w*|\bd\.?l\.?\s*no\b", flat, re.I)
+	if not m and not words:
 		return None
-	number = f"{m.group(1)}{m.group(2)}{m.group(3)}{m.group(4)}"
+	number = f"{m.group(1)}{m.group(2)}{m.group(3)}{m.group(4)}" if m else ""
 	name = _after_label(lines, re.compile(r"^\s*name\b", re.I), re.compile(r"father|s/o|w/o|d/o|guardian|relation", re.I))
-	address, pin = _address(lines)
-	dob_line = next((ln for ln in lines if re.search(r"\b(dob|birth)\b", ln, re.I)), flat)
+	address, _pin = _address(lines)
+	if not address:
+		# a photo too blurry for the "Address" label can still have the address lines: take the lines
+		# that end at the 6-digit pincode
+		pin_i = next((i for i, ln in enumerate(lines) if re.search(r"\b\d{6}\b", ln)), None)
+		if pin_i is not None:
+			address = ", ".join(lines[max(0, pin_i - 2):pin_i + 1])
+	dob_line = next((ln for ln in lines if re.search(r"\b(dob|d\.?o\.?b|birth)\b", ln, re.I)), flat)
 	return {"id_type": "Driving License", "id_number": number, "full_name": _name(name or ""),
 	        "date_of_birth": _date(dob_line), "address": address,
-	        "number_ok": m.group(1) in STATE_CODES, "source": "ocr"}
+	        "number_ok": bool(m) and m.group(1) in STATE_CODES, "source": "ocr"}
 
 
 def _parse_voter(lines: list[str], flat: str) -> dict | None:
