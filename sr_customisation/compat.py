@@ -1,0 +1,75 @@
+"""Does the installed Kamra still offer what sr_customisation relies on?
+
+Run after upgrading Kamra:
+    bench --site <site> execute sr_customisation.compat.check
+"""
+
+import inspect
+
+import frappe
+
+
+def _params(fn):
+	return set(inspect.signature(getattr(fn, "__wrapped__", fn)).parameters)
+
+
+def check():
+	problems = []
+
+	def need(ok, msg):
+		if not ok:
+			problems.append(msg)
+
+	import kamra
+	import kamra.api as api
+	import kamra.pricing as pricing
+	from kamra import folio
+
+	for name, args in {
+		"get_quote": {"property", "room_type", "check_in_date", "check_out_date", "night_prices", "meal_plan"},
+		"create_booking": {"property", "room_type", "check_in_date", "check_out_date", "guest_name", "night_prices", "company"},
+		"walk_in": {"property", "room_type", "room", "check_out_date", "guest_name", "night_prices"},
+	}.items():
+		fn = getattr(api, name, None)
+		need(fn, f"kamra.api.{name} is gone")
+		if fn:
+			need(args <= _params(fn) or any(p.kind == p.VAR_KEYWORD for p in inspect.signature(fn).parameters.values()),
+			     f"kamra.api.{name} lost parameters: {sorted(args - _params(fn))}")
+	need(callable(getattr(api, "_can_set_rate", None)), "kamra.api._can_set_rate is gone (rates.py overrides it)")
+	need(callable(getattr(api, "_check_night_prices", None)), "kamra.api._check_night_prices is gone")
+	for name in ("room_net_rate", "room_displayed_rate", "quote", "room_gst_rate"):
+		need(callable(getattr(pricing, name, None)), f"kamra.pricing.{name} is gone")
+	need(callable(getattr(folio, "_fnb_gst", None)), "kamra.folio._fnb_gst is gone")
+
+	from kamra.www import kamra as page
+
+	need(callable(getattr(page, "_with_meta", None)), "kamra.www.kamra._with_meta is gone (renderer.py uses it)")
+
+	for dt, fields in {
+		"Corporate Account": {"company_name", "gstin", "credit_allowed", "contact_name", "contact_phone", "contact_email"},
+		"Meal Plan": {"price_per_adult", "price_per_child"},
+		"Property": {"rates_include_tax"},
+		"Reservation": {"agreed_rate", "night_rates", "meal_plan", "company"},
+	}.items():
+		have = {f.fieldname for f in frappe.get_meta(dt).fields}
+		need(fields <= have, f"{dt} lost fields: {sorted(fields - have)}")
+
+	stamp = frappe.get_app_path("sr_customisation", "public", "frontend", "built_against.json")
+	import json, os
+
+	if os.path.exists(stamp):
+		built = json.load(open(stamp)).get("kamra_version")
+		need(built == kamra.__version__,
+		     f"SR screens were built against Kamra {built} but {kamra.__version__} is installed - "
+		     "Kamra's own screens are being served. Run: bash scripts/build_frontend.sh")
+	else:
+		problems.append("SR screens are not built - Kamra's own screens are being served.")
+
+	print("Kamra", kamra.__version__)
+	if problems:
+		print("PROBLEMS:")
+		for p in problems:
+			print("  -", p)
+	else:
+		print("OK: everything sr_customisation relies on is still there.")
+	return not problems
