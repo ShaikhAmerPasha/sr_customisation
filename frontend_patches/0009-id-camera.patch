@@ -114,18 +114,20 @@
          phone: f.guest.phone ?? "",
          email: f.guest.email ?? "",
          nationality: f.guest.nationality ?? "",
-@@ -153,6 +159,39 @@
+@@ -153,6 +159,41 @@
      setDirty(true)
    }
  
 +  const scanGuests: ScanGuest[] = flow
 +    ? [
-+        { key: "main", label: flow.guest.full_name || t("Main guest"), name: flow.guest.full_name, hasId: flow.guest.id_on_file },
++        { key: "main", label: `${t("Main guest")} · ${flow.guest.full_name}`, name: flow.guest.full_name, hasId: flow.guest.id_on_file },
 +        ...Array.from(
 +          { length: Math.max(flow.ids.occupants.length, (flow.reservation.adults || 1) + (flow.reservation.children || 0) - 1) },
 +          (_, i) => ({
 +            key: i as number,
-+            label: flow.ids.occupants[i]?.full_name || t("Guest {n}", { n: i + 2 }),
++            label: flow.ids.occupants[i]?.full_name
++              ? `${t("Guest {n}", { n: i + 2 })} · ${flow.ids.occupants[i].full_name}`
++              : t("Guest {n}", { n: i + 2 }),
 +            name: flow.ids.occupants[i]?.full_name ?? "",
 +            hasId: !!flow.ids.occupants[i]?.has_id,
 +          }),
@@ -154,7 +156,7 @@
    async function checkIn() {
      if (!flow || !r) return
      setBusy(true)
-@@ -345,12 +384,26 @@
+@@ -345,12 +386,26 @@
              <div className="space-y-3 lg:col-span-3">
                <Card
                  title="Guest and ID"
@@ -186,7 +188,7 @@
                  <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
                    <Field label="Phone"><input className={inputCls} type="tel" value={details.phone} onChange={(e) => set("phone", e.target.value)} /></Field>
                    <Field label="Email"><input className={inputCls} type="email" value={details.email} onChange={(e) => set("email", e.target.value)} /></Field>
-@@ -411,6 +464,7 @@
+@@ -411,6 +466,7 @@
                      occupants={flow.ids.occupants}
                      idTypes={flow.vocabulary.id_types}
                      onChanged={load}
