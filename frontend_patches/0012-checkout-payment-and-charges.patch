@@ -1,0 +1,233 @@
+--- a/frontend/src/components/CheckOutDialog.tsx
++++ b/frontend/src/components/CheckOutDialog.tsx
+@@ -1,7 +1,7 @@
+ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+ import { Check, ExternalLink, Lightbulb, Loader2, Printer, TriangleAlert } from "lucide-react"
+ import { call, newIdempotencyKey } from "../lib/api"
+-import { MAX_LINES, allocate, isCash, splitProblem, splitTotals, type PayLine } from "../lib/splitPayment"
++import { MAX_LINES, allocate, splitProblem, splitTotals, type PayLine } from "../lib/splitPayment"
+ import { checkOutWithCredit } from "./CreditCheckout"
+ import { useCashierAuth } from "../lib/cashierAuth"
+ import { serverError } from "../lib/resource"
+@@ -352,6 +352,10 @@
+   const [changingCompany, setChangingCompany] = useState(false)
+   const [override, setOverride] = useState("")
+   const [skipped] = useState<Record<string, boolean>>({})
++  const [confirming, setConfirming] = useState(false)
++  const [chargeType, setChargeType] = useState("Food & Beverage")
++  const [chargeDesc, setChargeDesc] = useState("")
++  const [chargeAmt, setChargeAmt] = useState("")
+   const [ticked, setTicked] = useState<Record<string, boolean>>({})
+   const shown = useRef(new Set<StepKey>())
+ 
+@@ -561,33 +565,54 @@
+     setPayLines((ls) => ls.length > 1 ? ls.filter((l) => l.id !== id) : ls)
+   }
+ 
+-  function collect() {
+-    return run(async () => {
+-      // every line is posted in one request: all of them or none
+-      await call("kamra.api.add_folio_payments", {
+-        payments: allocate(payLines, ctx?.collect ?? []),
+-      })
+-      // a fresh single line for whatever is owed next
+-      setPayLines([])
+-    })
+-  }
+-
+-  function refund() {
+-    const reason = refundReason.trim()
+-    return run(async () => {
+-      for (const r of ctx?.refunds ?? []) {
++  /** SR: one press takes the money and checks the guest out. The payment lines are only posted here, all
++   *  together, so until this press the cashier can still change the split. */
++  async function payThenCheckOut() {
++    if (!ctx) return
++    setConfirming(false)
++    setBusy(true)
++    setError(null)
++    try {
++      if (ctx.pin_required && (ctx.collect.length || ctx.refunds.length)) await ensureUnlocked()
++      if (ctx.collect.length) {
++        // every line is posted in one request: all of them or none
++        await call("kamra.api.add_folio_payments", { payments: allocate(payLines, ctx.collect) })
++      }
++      const reason = refundReason.trim()
++      for (const r of ctx.refunds) {
+         const mode = refundModes[r.kind + r.folio] || r.mode
+         if (r.kind === "deposit") {
+           await call("kamra.api.refund_security_deposit", {
+             reservation: props.reservation, amount: r.amount, mode, note: reason,
+           })
+         } else {
+-          await call("kamra.api.refund_folio_payment", {
+-            folio: r.folio, amount: r.amount, mode, reason,
+-          })
++          await call("kamra.api.refund_folio_payment", { folio: r.folio, amount: r.amount, mode, reason })
+         }
+       }
+-    })
++      setPayLines([])
++    } catch (e) {
++      setError(serverError(e))
++      await load()
++      setBusy(false)
++      return
++    }
++    await load()
++    setBusy(false)
++    await doCheckOut()
++  }
++
++  function addCharge() {
++    const folio = ctx?.folios.find((f) => f.folio_type === "Guest" && f.status === "Open")?.folio
++    if (!folio) return
++    return run(async () => {
++      // the hotel's own tax rule sets the tax; the desk gives the type, the words and the amount
++      await call("kamra.api.add_folio_charge", {
++        folio, charge_type: chargeType, description: chargeDesc.trim() || chargeType,
++        amount: Number(chargeAmt), gst_rate: 0,
++      })
++      setChargeAmt("")
++      setChargeDesc("")
++    }, false)
+   }
+ 
+   function withhold() {
+@@ -742,19 +767,45 @@
+     if (need.company && !companyOk) why.push(t("Tick the company confirmation"))
+     if (creditBlocked && (!credit?.can_override || !override.trim()))
+       why.push(credit?.can_override ? t("Write the reason for the credit override") : t("Company credit is blocked"))
+-    if (need.settle && !settleDone)
+-      why.push(ctx && !ctx.till.open ? t("Open your till, then collect or refund") : t("Collect or refund the balance"))
++    if (need.settle && !settleDone) {
++      if (ctx && !ctx.till.open) why.push(t("Open your till, then enter the payment"))
++      else if (collectTotal > EPS && splitIssue) why.push(splitIssue)
++      else if (refundTotal > EPS && !refundReason.trim()) why.push(t("Give the refund reason"))
++      else if (collectTotal <= EPS && refundTotal <= EPS)
++        why.push(settleProblems[0] ? translate(settleProblems[0].message) : t("Settle the bill first"))
++    }
+     if (ctx && !ctx.actions.can_check_out_role) why.push(t("Only Front Desk or a Hotel Admin can check the guest out"))
+   }
++  const moneyPending = collectTotal > EPS || refundTotal > EPS
+   const canGo = checkedOut
+     ? !tillBlocksInvoice
+-    : !!ctx && why.length === 0 && (ctx.actions.can_checkout || !!(creditBlocked && credit?.can_override && override.trim() && ctx.settled))
++    : !!ctx && why.length === 0 && ctx.actions.can_check_out_role &&
++      (ctx.actions.can_checkout || moneyPending || !!(creditBlocked && credit?.can_override && override.trim() && ctx.settled))
+   const goLabel = busy
+     ? t("Working…")
+     : checkedOut
+       ? (invoicesPending ? t("Generate invoices & finish") : t("Finish"))
+       : t("Check out and generate invoice")
+-  const footer = (
++  const footer = confirming && ctx ? (
++    <div className="space-y-2">
++      <p className="text-sm font-semibold text-zinc-800">{t("Check these before the money is taken")}</p>
++      <ul className="space-y-0.5 text-sm text-zinc-700">
++        {ctx.collect.length > 0 && payLines.map((l) => (
++          <li key={l.id}>
++            {t(l.mode)} · <b>{fmt(Number(l.amount) || 0)}</b> · {t("Reference")}: {l.reference}
++            {l.last4 ? ` · ${l.network ?? ""} ••${l.last4}` : ""}
++          </li>
++        ))}
++        {ctx.refunds.length > 0 && <li>{t("Refund {amount}", { amount: fmt(refundTotal) })}</li>}
++      </ul>
++      <div className="flex flex-wrap items-center gap-2">
++        <Button variant="outline" disabled={busy} onClick={() => setConfirming(false)}>{t("Back")}</Button>
++        <Button className="ms-auto" disabled={busy} autoFocus onClick={() => void payThenCheckOut()}>
++          {busy ? t("Working…") : t("Confirm, take the money and check out")}
++        </Button>
++      </div>
++    </div>
++  ) : (
+     <div className="flex flex-wrap items-center gap-2">
+       <Button variant="outline" onClick={close}>{checkedOut ? t("Close") : t("Cancel")}</Button>
+       <div className="min-w-0 flex-1 text-sm">
+@@ -766,7 +817,8 @@
+           <p className="text-amber-800">{t("Open your till above to issue the invoice.")}</p>
+         )}
+       </div>
+-      <Button disabled={busy || !ctx || !canGo} onClick={() => (checkedOut ? void finishCheckout() : void doCheckOut())}>
++      <Button disabled={busy || !ctx || !canGo}
++        onClick={() => (checkedOut ? void finishCheckout() : moneyPending ? setConfirming(true) : void doCheckOut())}>
+         {goLabel}
+       </Button>
+     </div>
+@@ -871,6 +923,34 @@
+             </Section>
+           )}
+ 
++          {show("review") && inHouse && ctx.folios.some((f) => f.folio_type === "Guest" && f.status === "Open") && (
++            <details className="rounded-xl border border-zinc-200 p-2.5">
++              <summary className="cursor-pointer text-sm font-semibold text-zinc-800">{t("Add a charge to the bill (food, laundry, other)")}</summary>
++              <div className="mt-2 grid grid-cols-2 items-end gap-2 sm:grid-cols-[10rem_1fr_8rem_auto]">
++                <label className="block text-xs">
++                  <span className="mb-1 block text-zinc-500">{t("Type")}</span>
++                  <select className={inputCls} value={chargeType} onChange={(e) => setChargeType(e.target.value)}>
++                    {["Food & Beverage", "Minibar", "Laundry", "Spa", "Misc"].map((c) => <option key={c} value={c}>{t(c)}</option>)}
++                  </select>
++                </label>
++                <label className="block text-xs">
++                  <span className="mb-1 block text-zinc-500">{t("What for")}</span>
++                  <input className={inputCls} value={chargeDesc} placeholder={t("e.g. Room service dinner")}
++                    onChange={(e) => setChargeDesc(e.target.value)} />
++                </label>
++                <label className="block text-xs">
++                  <span className="mb-1 block text-zinc-500">{t("Amount")}</span>
++                  <input className={cn(inputCls, "tabular-nums")} type="number" min="0" inputMode="decimal"
++                    value={chargeAmt} onChange={(e) => setChargeAmt(e.target.value)} />
++                </label>
++                <Button variant="outline" disabled={busy || !(Number(chargeAmt) > 0)} onClick={() => void addCharge()}>
++                  {t("Add charge")}
++                </Button>
++              </div>
++              <p className="mt-1 text-xs text-zinc-500">{t("Tax is added by the hotel's rules.")}</p>
++            </details>
++          )}
++
+           {show("review") && (
+             <div className="space-y-2.5">
+               <Problems items={reviewProblems} folioLink={folioLink} />
+@@ -1325,7 +1405,7 @@
+                         </label>
+                         <label className="col-span-2 block text-xs sm:col-span-1">
+                           <span className="mb-1 block text-zinc-500">
+-                            {isCash(l.mode) ? t("Reference (optional)") : t("Reference (required)")}
++                            {t("Reference (required)")}
+                           </span>
+                           <input className={inputCls} value={l.reference}
+                             onChange={(e) => updateLine(l.id, { reference: e.target.value })} />
+@@ -1355,9 +1435,6 @@
+                   {splitIssue && payLines.length > 0 && (
+                     <p className="mt-1 text-xs text-amber-700">{splitIssue}</p>
+                   )}
+-                  <Button className="mt-3 w-full sm:w-auto" disabled={busy || !ctx.till_open || Boolean(splitIssue)} onClick={() => void collect()}>
+-                    {t("Collect {amount}", { amount: fmt(collectTotal) })}
+-                  </Button>
+                 </Section>
+               )}
+ 
+@@ -1387,10 +1464,6 @@
+                     <span className="mb-1 block text-zinc-500">{t("Reason (required, goes on the record)")}</span>
+                     <input className={inputCls} value={refundReason} onChange={(e) => setRefundReason(e.target.value)} />
+                   </label>
+-                  <Button className="mt-3 w-full sm:w-auto" disabled={busy || !ctx.till_open || !refundReason.trim()}
+-                    onClick={() => void refund()}>
+-                    {t("Refund {amount}", { amount: fmt(refundTotal) })}
+-                  </Button>
+                 </Section>
+               )}
+ 
+--- a/frontend/src/lib/splitPayment.ts
++++ b/frontend/src/lib/splitPayment.ts
+@@ -35,7 +35,8 @@
+   for (const l of lines) {
+     if (!l.mode) return msg("Choose a payment mode on every line.")
+     if (!(lineAmount(l) > 0)) return msg("Every line needs an amount above zero.")
+-    if (!isCash(l.mode) && !l.reference.trim()) return msg("Enter a reference on every non-cash line.")
++    // SR: every payment line carries a reference (cash too: the receipt number)
++    if (!l.reference.trim()) return msg("Enter a reference on every payment line.")
+     const card = cardProblem(l.mode, l.network, l.last4)
+     if (card) return msg(card)
+   }
