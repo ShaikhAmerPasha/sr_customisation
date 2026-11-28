@@ -1,5 +1,5 @@
 diff --git a/frontend/src/components/GroupBookingDialog.tsx b/frontend/src/components/GroupBookingDialog.tsx
-index 17ed9f45..67fa6951 100644
+index 17ed9f45..f8b5f159 100644
 --- a/frontend/src/components/GroupBookingDialog.tsx
 +++ b/frontend/src/components/GroupBookingDialog.tsx
 @@ -1,5 +1,5 @@
@@ -208,7 +208,7 @@ index 17ed9f45..67fa6951 100644
 -    setStep(step + 1)
 -  }
 +    // eslint-disable-next-line react-hooks/exhaustive-deps
-+  }, [slots.length, g.guest_name, g.phone, masterKey])
++  }, [slots.length, slots[0]?.key, g.guest_name, g.phone, masterKey])
  
    /** Fill the rooming list from imported rows (Name, Phone, Room type). A
     *  row naming a room type goes to a room of that type. When every blocked
