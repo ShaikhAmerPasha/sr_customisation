@@ -9,6 +9,7 @@ readme = "README.md"
 dynamic = ["version"]
 dependencies = [
     # "frappe~=16.0.0" # Installed and managed by bench.
+    "rapidocr-onnxruntime>=1.2.3",  # reads ID card photos on this server (id_reader.py)
 ]
 
 [build-system]
