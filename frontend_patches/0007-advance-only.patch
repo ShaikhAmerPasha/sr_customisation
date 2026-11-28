@@ -1,0 +1,54 @@
+--- a/frontend/src/components/DepositPanel.tsx
++++ b/frontend/src/components/DepositPanel.tsx
+@@ -134,7 +134,7 @@
+   return (
+     <div className="rounded-xl border border-zinc-200 bg-white p-4">
+       <div className="flex flex-wrap items-baseline justify-between gap-2">
+-        <h3 className="text-sm font-semibold text-zinc-800">{t("Deposit")}</h3>
++        <h3 className="text-sm font-semibold text-zinc-800">{t("Advance")}</h3>
+         <span
+           className={
+             "rounded-full px-2 py-0.5 text-xs font-medium " +
+@@ -312,7 +312,7 @@
+                 )}
+               </div>
+               <p className="text-xs text-zinc-400">
+-                {t("When the guest pays, the deposit posts here automatically.")}
++                {t("When the guest pays, the advance posts here automatically.")}
+               </p>
+             </div>
+           )}
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -39,6 +39,9 @@
+ import LinkedRecords from "../components/LinkedRecords"
+ import DepositPanel from "../components/DepositPanel"
+ import SecurityDepositPanel from "../components/SecurityDepositPanel"
++
++/** SR Continental takes an advance only: the security deposit panel stays hidden. */
++const SR_ADVANCE_ONLY = Boolean("1")
+ import RoomChangeDialog from "../components/RoomChangeDialog"
+ import CheckOutDialog from "../components/CheckOutDialog"
+ import CheckInDialog from "../components/CheckInDialog"
+@@ -391,10 +394,10 @@
+             : money.source === "none"
+               ? translate("The booking ended without a stay - nothing is owed.")
+               : money.has_folio
+-                ? translate("Booking total; deposits sit on the guest folio and count at check-in.")
++                ? translate("Booking total; advances sit on the guest folio and count at check-in.")
+                 : money.paid > 0
+                   ? translate("Advance taken at booking; the rest is due at check-in.")
+-                  : translate("No payment yet - take a deposit below to secure the booking.")}
++                  : translate("No payment yet - take an advance below to secure the booking.")}
+         </p>
+       </Card>
+ 
+@@ -407,7 +410,7 @@
+         />
+       )}
+ 
+-      {d.security_deposit && (
++      {!SR_ADVANCE_ONLY && d.security_deposit && (
+         <SecurityDepositPanel
+           reservation={d.name}
+           deposit={d.security_deposit}

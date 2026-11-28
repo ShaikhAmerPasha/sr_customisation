@@ -1,0 +1,596 @@
+diff --git a/frontend/src/components/CheckInDialog.tsx b/frontend/src/components/CheckInDialog.tsx
+index 187f526b..03af68b4 100644
+--- a/frontend/src/components/CheckInDialog.tsx
++++ b/frontend/src/components/CheckInDialog.tsx
+@@ -26,6 +26,7 @@ import { SignaturePad } from "./SignaturePad"
+ import DepositPanel, { type DepositState } from "./DepositPanel"
+ import SecurityDepositPanel, { type SecurityDepositState } from "./SecurityDepositPanel"
+ import RoomChangeDialog from "./RoomChangeDialog"
++import SrCheckIn from "./SrCheckIn"
+ import TillCard, { type TillState } from "./TillCard"
+ import {
+   StepFlowFooter,
+@@ -62,7 +63,7 @@ interface Room {
+   housekeeping_status: string
+ }
+ 
+-interface Flow {
++export interface Flow {
+   reservation: {
+     name: string
+     status: string
+@@ -327,7 +328,7 @@ function Row(props: { label: string; value: React.ReactNode; strong?: boolean })
+   )
+ }
+ 
+-export default function CheckInDialog(props: {
++export function LegacyCheckInDialog(props: {
+   reservation: string
+   onDone: () => void
+   onClose: () => void
+@@ -1449,3 +1450,12 @@ function StayInfoCard({ flow }: { flow: Flow }) {
+     </div>
+   )
+ }
++
++/** SR: one-page check-in (SrCheckIn). Kamra's own step-by-step flow stays above as LegacyCheckInDialog. */
++export default function CheckInDialog(props: {
++  reservation: string
++  onDone: () => void
++  onClose: () => void
++}) {
++  return <SrCheckIn {...props} />
++}
+diff --git a/frontend/src/components/SrCheckIn.tsx b/frontend/src/components/SrCheckIn.tsx
+new file mode 100644
+index 00000000..c52e610f
+--- /dev/null
++++ b/frontend/src/components/SrCheckIn.tsx
+@@ -0,0 +1,547 @@
++import { useCallback, useEffect, useState } from "react"
++import { CircleCheck, KeyRound, Loader2, Printer, Star } from "lucide-react"
++import { amendStayPreview, call, type RepricePreview } from "../lib/api"
++import { serverError } from "../lib/resource"
++import { toFullPath } from "../lib/routing"
++import { fmtMoney } from "../lib/money"
++import { useT, t as translateUI } from "../lib/i18n"
++import { cn } from "../lib/utils"
++import { Button } from "./ui/button"
++import { Badge } from "./ui/badge"
++import { Sheet } from "./ui/sheet"
++import { IdDocumentField } from "./IdDocumentField"
++import CheckInGuests from "./CheckInGuests"
++import { SignaturePad } from "./SignaturePad"
++import DepositPanel from "./DepositPanel"
++import RoomChangeDialog from "./RoomChangeDialog"
++import TillCard from "./TillCard"
++import type { Flow } from "./CheckInDialog"
++
++/* Single-page check-in (sr_customisation). Same server calls as Kamra's
++   step-by-step check-in, but every field sits on one screen: room, guest and
++   ID, who pays, advance (optional), registration card, charges to the room.
++   Only the room blocks check-in. The security deposit is not used here. */
++
++interface Extras {
++  agreed_rate: number | null
++  tax_mode: "Included" | "Excluded" | null
++  system_rate: number | null
++  discount_pct: number | null
++  approved_by: string | null
++  internal_remarks: string
++}
++
++const inputCls =
++  "w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm " +
++  "focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
++
++const PAYER_LABEL: Record<string, string> = {
++  "OTA prepaid": "OTA has paid the room",
++  "OTA, guest pays here": "OTA booking, guest pays here",
++  Guest: "Guest pays",
++  Company: "Company pays",
++  Group: "Group account pays",
++}
++
++function isForeign(nationality: string, home: string[]): boolean {
++  const n = nationality.trim().toLowerCase()
++  if (!n || home.length === 0) return false
++  return !home.some((h) => h.trim().toLowerCase() === n)
++}
++
++function Card(props: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
++  return (
++    <section className="rounded-lg border border-zinc-200 bg-white p-3">
++      <div className="mb-2 flex items-center justify-between gap-2">
++        <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{translateUI(props.title)}</h3>
++        {props.right}
++      </div>
++      {props.children}
++    </section>
++  )
++}
++
++function Field(props: { label: string; className?: string; children: React.ReactNode }) {
++  return (
++    <label className={cn("block", props.className)}>
++      <span className="mb-0.5 block text-[11px] font-medium text-zinc-500">{translateUI(props.label)}</span>
++      {props.children}
++    </label>
++  )
++}
++
++export default function SrCheckIn(props: {
++  reservation: string
++  onDone: () => void
++  onClose: () => void
++}) {
++  const { t, tn } = useT()
++  const [flow, setFlow] = useState<Flow | null>(null)
++  const [extras, setExtras] = useState<Extras | null>(null)
++  const [busy, setBusy] = useState(false)
++  const [error, setError] = useState<string | null>(null)
++  const [finished, setFinished] = useState<{ room: string | null } | null>(null)
++  const [details, setDetails] = useState({
++    phone: "", email: "", nationality: "", id_type: "", id_number: "",
++    visa_type: "", visa_number: "", visa_expiry_date: "",
++  })
++  const [dirty, setDirty] = useState(false)
++  const [scanned, setScanned] = useState<import("./IdScan").IdRead | null>(null)
++  const [payer, setPayer] = useState("")
++  const [room, setRoom] = useState("")
++  const [upgrade, setUpgrade] = useState(false)
++  const [allowCharges, setAllowCharges] = useState(true)
++  const [signature, setSignature] = useState("")
++  const [onPaper, setOnPaper] = useState(false)
++  const [signing, setSigning] = useState(false)
++  const [advance, setAdvance] = useState(false)
++  const [early, setEarly] = useState<RepricePreview | null>(null)
++
++  const load = useCallback(async () => {
++    try {
++      const f = await call<Flow>("kamra.checkin.checkin_flow", { reservation: props.reservation })
++      setFlow(f)
++      setError(null)
++      setDetails((d) => ({
++        phone: f.guest.phone ?? "",
++        email: f.guest.email ?? "",
++        nationality: f.guest.nationality ?? "",
++        id_type: f.guest.id_type ?? "",
++        id_number: d.id_number,
++        visa_type: f.guest.visa_type ?? "",
++        visa_number: d.visa_number,
++        visa_expiry_date: f.guest.visa_expiry_date ?? "",
++      }))
++      setPayer((p) => p || ((f.records.billing_check as { payer?: string } | undefined)?.payer ?? f.billing.payer))
++      setAllowCharges((a) => (f.records.room_charges ? f.room_charges.allowed : !f.room_charges.recommend_block) ?? a)
++    } catch (e) {
++      setError(
++        (e as { status?: number }).status === 403
++          ? t("Checking a guest in is for Front Desk or a Hotel Admin. Your role can see the booking but not check the guest in.")
++          : serverError(e),
++      )
++    }
++  }, [props.reservation, t])
++
++  useEffect(() => {
++    load()
++    call<Extras>("sr_customisation.stay_notes.reservation_extras", { reservation: props.reservation })
++      .then(setExtras)
++      .catch(() => setExtras(null))
++  }, [load, props.reservation])
++
++  const earlyTo = flow?.early_arrival_to
++  const checkOut = flow?.reservation.check_out_date
++  useEffect(() => {
++    setEarly(null)
++    if (!earlyTo || !checkOut) return
++    let live = true
++    amendStayPreview(props.reservation, earlyTo, checkOut)
++      .then((p) => live && setEarly(p))
++      .catch((e) => live && setError(serverError(e)))
++    return () => {
++      live = false
++    }
++  }, [props.reservation, earlyTo, checkOut])
++
++  const r = flow?.reservation
++  const assigned = flow?.room.room ?? null
++  const chosenRoom = room || assigned || ""
++  const roomMissing = !!flow && !chosenRoom && !flow.room.entire_place
++  const set = (k: keyof typeof details, v: string) => {
++    setDetails((d) => ({ ...d, [k]: v }))
++    setDirty(true)
++  }
++
++  async function checkIn() {
++    if (!flow || !r) return
++    setBusy(true)
++    setError(null)
++    const args = (a: Record<string, unknown>) => ({ reservation: props.reservation, ...a })
++    try {
++      if (dirty) {
++        await call("kamra.checkin.save_guest_details", args({
++          phone: details.phone,
++          email: details.email,
++          nationality: details.nationality,
++          id_type: details.id_type || undefined,
++          id_number: details.id_number || undefined,
++          date_of_birth: scanned?.date_of_birth ?? undefined,
++          gender: scanned?.gender ?? undefined,
++          id_expiry_date: scanned?.id_expiry_date ?? undefined,
++          address_line: scanned?.address || undefined,
++          city: scanned?.city || undefined,
++          visa_type: details.visa_type,
++          visa_number: details.visa_number,
++          visa_expiry_date: details.visa_expiry_date || undefined,
++        }))
++      }
++      const roomStep = flow.steps.find((s) => s.step_key === "assign_room")
++      if (!flow.room.entire_place && (room || roomStep?.state !== "done")) {
++        await call("kamra.checkin.assign_checkin_room", args({ room: room || undefined }))
++      }
++      if (payer && payer !== flow.billing.payer) {
++        await call("kamra.checkin.confirm_billing", args({ payer }))
++      }
++      await call("kamra.checkin.set_room_charges", args({ allowed: allowCharges ? 1 : 0 }))
++      if (signature) await call("kamra.checkin.sign_registration_card", args({ signature }))
++      else if (onPaper) await call("kamra.checkin.sign_registration_card", args({ on_paper: 1 }))
++      // an ID still missing is a soft step: record it as done when complete, else finish later
++      try {
++        await call("kamra.checkin.complete_checkin_step", args({ step: "guest_ids" }))
++      } catch {
++        try {
++          await call("kamra.checkin.skip_checkin_step", args({ step: "guest_ids", reason: "Backfill after check-in" }))
++        } catch {
++          /* already recorded */
++        }
++      }
++      const out = await call<{ room: string | null }>(
++        "kamra.api.check_in",
++        args(early ? { early_arrival: 1, confirm_price: early.needs_confirmation ? 1 : 0 } : {}),
++      )
++      const picked = [...(flow.room.room ? [{ name: flow.room.room, room_number: flow.room.room_number ?? "" }] : []), ...flow.rooms]
++        .find((x) => x.name === chosenRoom)
++      setFinished({ room: picked?.room_number || flow.room.room_number || out.room })
++    } catch (e) {
++      await load()
++      setError(serverError(e))
++    } finally {
++      setBusy(false)
++    }
++  }
++
++  const title = r ? t("Check in {name}", { name: r.guest_name }) : t("Check in")
++  const description = r
++    ? `${r.name} · ${flow?.room.room_type_name ?? ""} · ${r.check_in_date} → ${r.check_out_date} · ${tn(r.adults, "{n} adult", "{n} adults")}${r.children ? ` + ${r.children}` : ""}`
++    : undefined
++
++  if (finished && flow) {
++    return (
++      <Sheet
++        wide
++        title={translateUI(title)}
++        description={translateUI(description)}
++        onClose={props.onDone}
++        footer={
++          <div className="flex w-full flex-wrap items-center gap-2">
++            <a
++              href={toFullPath(`/grc/${flow.reservation.name}`)}
++              target="_blank"
++              rel="noreferrer"
++              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
++            >
++              <Printer className="size-4" aria-hidden /> {t("Print registration card")}
++            </a>
++            <Button className="ms-auto px-6" onClick={props.onDone}>{t("Done")}</Button>
++          </div>
++        }
++      >
++        <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900">
++          <CircleCheck className="mt-0.5 size-6 shrink-0 text-emerald-600" aria-hidden />
++          <p className="text-lg font-semibold">
++            {finished.room
++              ? t("{name} is checked in to room {room}", { name: flow.reservation.guest_name, room: finished.room })
++              : t("{name} is checked in", { name: flow.reservation.guest_name })}
++          </p>
++        </div>
++      </Sheet>
++    )
++  }
++
++  const payers = (flow?.billing.options ?? []).filter((p) =>
++    p === "Guest" ||
++    (p === "Company" && flow?.billing.company) ||
++    (p === "Group" && flow?.billing.group_booking) ||
++    (p.startsWith("OTA") && (flow?.billing.source === "OTA" || flow?.billing.ota_ref)),
++  )
++  const adv = flow?.deposit.advance
++  const roomOptions = flow
++    ? [
++        ...(flow.room.room ? [{ name: flow.room.room, room_number: flow.room.room_number ?? "", housekeeping_status: flow.room.housekeeping_status ?? "" }] : []),
++        ...flow.rooms.filter((x) => x.name !== flow.room.room),
++      ]
++    : []
++  const chosenHk = roomOptions.find((x) => x.name === chosenRoom)?.housekeeping_status
++
++  return (
++    <Sheet
++      wide
++      title={translateUI(title)}
++      description={translateUI(description)}
++      onClose={props.onClose}
++      footer={
++        <div className="flex flex-wrap items-center gap-2">
++          <Button variant="outline" disabled={busy} onClick={props.onClose}>{t("Close")}</Button>
++          {error && <p className="min-w-0 flex-1 text-sm text-rose-700" role="alert">{error}</p>}
++          <Button
++            className={cn("px-6", !error && "ms-auto")}
++            disabled={busy || !flow || roomMissing || (!!earlyTo && !early)}
++            onClick={checkIn}
++          >
++            {busy
++              ? t("Saving…")
++              : earlyTo
++                ? t("Move arrival and check in")
++                : roomMissing
++                  ? t("Pick a room first")
++                  : t("Check in to room {room}", {
++                      room: roomOptions.find((x) => x.name === chosenRoom)?.room_number ?? flow?.room.room_number ?? "",
++                    })}
++          </Button>
++        </div>
++      }
++    >
++      {!flow && !error && (
++        <p className="flex items-center gap-2 text-sm text-zinc-500">
++          <Loader2 className="size-4 animate-spin" aria-hidden /> {t("Loading…")}
++        </p>
++      )}
++      {flow && r && (
++        <div className="-my-2 space-y-3">
++          {/* what the booking says, read only */}
++          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm">
++            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
++              {r.vip ? (
++                <span className="flex items-center gap-1 font-semibold text-amber-700">
++                  <Star className="size-4 fill-amber-400 text-amber-400" aria-hidden /> {t("VIP guest")}
++                </span>
++              ) : null}
++              <span><span className="text-zinc-500">{t("Nights")}: </span>{r.nights}</span>
++              <span><span className="text-zinc-500">{t("Source")}: </span>{r.source}</span>
++              {extras?.agreed_rate ? (
++                <span>
++                  <span className="text-zinc-500">{t("Agreed rate")}: </span>
++                  <b>{fmtMoney(extras.agreed_rate)}</b>
++                  {extras.tax_mode ? ` ${extras.tax_mode === "Included" ? t("incl. tax") : t("excl. tax")}` : ""}
++                  {extras.discount_pct ? <Badge tone="amber">{`-${extras.discount_pct}%`}</Badge> : null}
++                </span>
++              ) : null}
++              <span><span className="text-zinc-500">{t("Stay total")}: </span>{fmtMoney(flow.billing.stay_total)}</span>
++              <span><span className="text-zinc-500">{t("Paid so far")}: </span>{fmtMoney(flow.billing.advance_paid)}</span>
++              <span><span className="text-zinc-500">{t("Left to pay")}: </span><b>{fmtMoney(flow.billing.balance_due)}</b></span>
++            </div>
++            {(r.special_requests || extras?.internal_remarks) && (
++              <div className="mt-1 space-y-0.5 text-xs">
++                {r.special_requests && <p className="text-amber-800"><b>{t("Booking notes")}: </b>{r.special_requests}</p>}
++                {extras?.internal_remarks && <p className="text-zinc-600"><b>{t("Internal remarks")}: </b>{extras.internal_remarks}</p>}
++              </div>
++            )}
++          </div>
++
++          {earlyTo && early && (
++            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
++              {t("Booked to arrive {date}. Checking in now moves the arrival to {target}: {n} extra night(s), total {old} → {new}.", {
++                date: r.check_in_date,
++                target: earlyTo,
++                n: Math.round((Date.parse(r.check_in_date) - Date.parse(earlyTo)) / 86400000),
++                old: fmtMoney(early.current_amount),
++                new: fmtMoney(early.new_amount),
++              })}
++            </p>
++          )}
++
++          <div className="grid gap-3 lg:grid-cols-5">
++            <div className="space-y-3 lg:col-span-3">
++              <Card
++                title="Guest and ID"
++                right={flow.guest.id_status === "expired"
++                  ? <Badge tone="rose">{t("Expired {date}", { date: flow.guest.id_expiry_date ?? "" })}</Badge>
++                  : flow.guest.id_on_file || flow.guest.id_number
++                    ? <Badge tone="brand">{t("ID on file")}</Badge>
++                    : <Badge tone="rose">{t("ID missing")}</Badge>}
++              >
++                <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
++                  <Field label="Phone"><input className={inputCls} type="tel" value={details.phone} onChange={(e) => set("phone", e.target.value)} /></Field>
++                  <Field label="Email"><input className={inputCls} type="email" value={details.email} onChange={(e) => set("email", e.target.value)} /></Field>
++                  <Field label="Nationality"><input className={inputCls} value={details.nationality} onChange={(e) => set("nationality", e.target.value)} /></Field>
++                  <Field label="ID type">
++                    <select className={inputCls} value={details.id_type} onChange={(e) => set("id_type", e.target.value)}>
++                      <option value="">{t("Choose…")}</option>
++                      {flow.vocabulary.id_types.map((x) => <option key={x} value={x}>{t(x)}</option>)}
++                    </select>
++                  </Field>
++                  <Field className="col-span-2" label={flow.guest.id_number ? "New ID number (leave empty to keep)" : "ID number"}>
++                    <input className={inputCls} autoComplete="off" value={details.id_number} placeholder={flow.guest.id_number ?? ""} onChange={(e) => set("id_number", e.target.value)} />
++                  </Field>
++                  <div className="col-span-2 self-end">
++                    <IdDocumentField
++                      method="kamra.api.upload_id_document"
++                      params={{ reservation: r.name }}
++                      uploaded={flow.guest.id_on_file}
++                      onUploaded={load}
++                      label={t("Photograph the guest's ID")}
++                    />
++                  </div>
++                </div>
++                {(isForeign(details.nationality, flow.guest.home_nationality) || !!flow.guest.visa_type) && (
++                  <div className="mt-2 grid grid-cols-3 gap-2 border-t border-zinc-100 pt-2">
++                    <Field label="Visa type">
++                      <select className={inputCls} value={details.visa_type} onChange={(e) => set("visa_type", e.target.value)}>
++                        <option value="">{t("Choose…")}</option>
++                        {(flow.vocabulary.visa_types ?? []).map((v) => <option key={v} value={v}>{t(v)}</option>)}
++                      </select>
++                    </Field>
++                    <Field label={flow.guest.visa_number ? "New visa number (leave empty to keep)" : flow.vocabulary.visa_number_label}>
++                      <input className={inputCls} autoComplete="off" value={details.visa_number} onChange={(e) => set("visa_number", e.target.value)} />
++                    </Field>
++                    <Field label="Valid until">
++                      <input className={inputCls} type="date" value={details.visa_expiry_date} onChange={(e) => set("visa_expiry_date", e.target.value)} />
++                    </Field>
++                  </div>
++                )}
++              </Card>
++
++              <details open={!flow.ids.ok} className="rounded-lg border border-zinc-200 bg-white p-3">
++                <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-zinc-500">
++                  {t("Everyone staying")}
++                  {!flow.ids.ok && <span className="ms-2 normal-case text-rose-700">{t("ID still needed for: {names}.", { names: flow.ids.missing.join(", ") })}</span>}
++                </summary>
++                <div className="mt-2">
++                  <CheckInGuests
++                    key={flow.ids.occupants.map((o) => o.row).join(",")}
++                    reservation={r.name}
++                    guest={flow.guest.name}
++                    guestName={flow.guest.full_name}
++                    guestPhone={flow.guest.phone}
++                    onlineCheckIn={["Submitted", "Verified"].includes(flow.ids.precheckin_status)}
++                    guestHasPhoto={flow.guest.has_photo}
++                    adults={r.adults}
++                    children={r.children}
++                    occupants={flow.ids.occupants}
++                    idTypes={flow.vocabulary.id_types}
++                    onChanged={load}
++                    onMainRead={(read) => {
++                      setDetails((d) => ({
++                        ...d,
++                        id_type: read.id_type || d.id_type,
++                        id_number: read.id_number || d.id_number,
++                        nationality: read.nationality ?? d.nationality,
++                      }))
++                      setScanned(read)
++                      setDirty(true)
++                    }}
++                  />
++                </div>
++              </details>
++            </div>
++
++            <div className="space-y-3 lg:col-span-2">
++              <Card title="Room">
++                <div className="flex items-center gap-2">
++                  <select className={inputCls} value={chosenRoom} onChange={(e) => setRoom(e.target.value)} disabled={!!flow.room.entire_place}>
++                    {!chosenRoom && <option value="">{t("Choose…")}</option>}
++                    {roomOptions.map((x) => (
++                      <option key={x.name} value={x.name}>
++                        {t("Room {n}", { n: x.room_number })} · {t(x.housekeeping_status || "Unknown")}
++                      </option>
++                    ))}
++                  </select>
++                  {r.status === "Confirmed" && (
++                    <Button variant="outline" className="shrink-0 px-2 py-1.5 text-xs" onClick={() => setUpgrade(true)}>
++                      {t("Change or upgrade")}
++                    </Button>
++                  )}
++                </div>
++                {chosenHk === "Dirty" && (
++                  <p className="mt-1 text-xs font-medium text-amber-700">{t("This room is not cleaned yet. Pick a clean room, or ask housekeeping first.")}</p>
++                )}
++                {roomOptions.length === 0 && !flow.room.entire_place && (
++                  <p className="mt-1 text-xs text-rose-700">{t("No free room of this type for these dates. Try an upgrade to another type.")}</p>
++                )}
++              </Card>
++
++              <Card title="Who pays">
++                <div className="flex flex-wrap gap-1.5">
++                  {payers.map((p) => (
++                    <button
++                      key={p}
++                      type="button"
++                      aria-pressed={payer === p}
++                      onClick={() => setPayer(p)}
++                      className={cn(
++                        "rounded-md border px-2.5 py-1 text-sm",
++                        payer === p ? "border-brand-500 bg-brand-50 font-semibold text-brand-800" : "border-zinc-300 bg-white text-zinc-700",
++                      )}
++                    >
++                      {t(PAYER_LABEL[p] ?? p)}
++                    </button>
++                  ))}
++                </div>
++                {payer === "Company" && flow.billing.company_name && (
++                  <p className="mt-1 text-xs text-zinc-500">{flow.billing.company_name}</p>
++                )}
++              </Card>
++
++              <Card
++                title="Advance (optional)"
++                right={adv?.can_take ? (
++                  <Button variant="outline" className="px-2 py-1 text-xs" onClick={() => setAdvance((v) => !v)}>
++                    {advance ? t("Hide") : t("Take advance")}
++                  </Button>
++                ) : undefined}
++              >
++                <p className="text-sm text-zinc-600">
++                  {t("Paid so far")}: <b>{fmtMoney(flow.billing.advance_paid)}</b> · {t("Left to pay")}: <b>{fmtMoney(flow.billing.balance_due)}</b>
++                </p>
++                {advance && adv && (
++                  <div className="mt-2 space-y-2">
++                    <TillCard till={flow.till} onOpened={load} purpose={t("to take the advance")} />
++                    <DepositPanel reservation={r.name} deposit={adv} guestPhone={flow.guest.phone} onChanged={() => load()} />
++                  </div>
++                )}
++              </Card>
++
++              <Card title="Registration card and charges">
++                <div className="flex flex-wrap items-center gap-2">
++                  <a
++                    href={toFullPath(`/grc/${r.name}`)}
++                    target="_blank"
++                    rel="noreferrer"
++                    className="inline-flex items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-sm text-zinc-800 hover:bg-zinc-50"
++                  >
++                    <Printer className="size-4" aria-hidden /> {t("Print card")}
++                  </a>
++                  <Button variant="outline" className="px-2.5 py-1 text-sm" onClick={() => setSigning((v) => !v)}>
++                    {signing ? t("Hide signature") : flow.grc.signed ? t("Sign again") : t("Sign on screen")}
++                  </Button>
++                  <label className="flex items-center gap-1.5 text-sm">
++                    <input type="checkbox" checked={onPaper} onChange={(e) => setOnPaper(e.target.checked)} />
++                    {t("Signed on paper")}
++                  </label>
++                  {flow.grc.signed && !signature && <Badge tone="brand">{t("Signed")}</Badge>}
++                </div>
++                {signing && <div className="mt-2"><SignaturePad onChange={setSignature} /></div>}
++                <label className="mt-2 flex items-center gap-1.5 text-sm">
++                  <input type="checkbox" checked={allowCharges} onChange={(e) => setAllowCharges(e.target.checked)} />
++                  {t("Allow charges to the room (restaurant, laundry, minibar)")}
++                </label>
++                {flow.room_charges.recommend_block && (
++                  <p className="mt-1 text-xs text-amber-800">{t("The OTA paid the room and nothing is held for extras. Blocking charges to the room is safer.")}</p>
++                )}
++              </Card>
++            </div>
++          </div>
++          {flow.keys.count > 0 && (
++            <p className="flex items-center gap-1.5 text-xs text-zinc-500">
++              <KeyRound className="size-3.5" aria-hidden /> {t("{n} key(s) handed over.", { n: flow.keys.count })}
++            </p>
++          )}
++        </div>
++      )}
++
++      {upgrade && flow && (
++        <RoomChangeDialog
++          reservation={flow.reservation.name}
++          currentRoomNumber={flow.room.room_number}
++          onClose={() => setUpgrade(false)}
++          onMoved={async () => {
++            setUpgrade(false)
++            setRoom("")
++            await load()
++          }}
++        />
++      )}
++    </Sheet>
++  )
++}
