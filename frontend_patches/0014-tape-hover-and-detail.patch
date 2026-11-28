@@ -1,0 +1,150 @@
+--- a/frontend/src/screens/TapeChart.tsx
++++ b/frontend/src/screens/TapeChart.tsx
+@@ -12,7 +12,8 @@
+ import { Sheet } from "../components/ui/sheet"
+ import { cn } from "../lib/utils"
+ import { parseDate, shiftDate } from "../lib/stay"
+-import { cur, moneyLocale } from "../lib/money"
++import { cur, fmtAmount, moneyLocale } from "../lib/money"
++import ReservationDetail from "./ReservationDetail"
+ import { useT, t as translate, uiDateLocale } from "../lib/i18n"
+ import CheckOutDialog from "../components/CheckOutDialog"
+ import CheckInDialog from "../components/CheckInDialog"
+@@ -40,6 +41,25 @@
+   group_booking?: string | null
+   planned_check_in_time?: string | null
+   planned_check_out_time?: string | null
++  adults?: number
++  /** SR: everything the hover card shows, sent with the bar */
++  tip?: {
++    children: number
++    nights: number
++    meal_plan: string | null
++    agreed_rate: number | null
++    tax_mode: string | null
++    advance_paid: number
++    total: number
++    phone: string | null
++    company: string | null
++    channel: string | null
++    special_requests: string | null
++    internal_remarks: string | null
++    group: string | null
++    group_rooms: number | null
++    requests: { department: string; text: string; kind: string | null; due_at: string | null }[]
++  }
+ }
+ 
+ /** "14:30:00" → "14:30" for display. */
+@@ -182,6 +202,9 @@
+   const [start, setStart] = useState(todayIso())
+   const [data, setData] = useState<TapeData | null>(null)
+   const [sel, setSel] = useState<TapeBooking | null>(null)
++  // SR: the hover card, and the full booking opened by a click
++  const [hover, setHover] = useState<{ b: TapeBooking; room: string; rect: DOMRect; conflict: boolean } | null>(null)
++  const [detail, setDetail] = useState<{ name: string; guest: string } | null>(null)
+   const [checkingOut, setCheckingOut] = useState<string | null>(null)
+   const [checkingIn, setCheckingIn] = useState<string | null>(null)
+   // the room move dialog (price preview + reason), from the panel or a drop
+@@ -265,6 +288,13 @@
+ 
+   /** Open the stay panel. `dates` pre-fills Change dates (a dragged bar). */
+   function openBooking(b: TapeBooking, dates?: { check_in: string; check_out: string }) {
++    setHover(null)
++    // SR: a click opens the whole booking (the same page as Reservations); only a drag to new dates
++    // still goes through the small confirm sheet
++    if (!dates) {
++      setDetail({ name: b.name, guest: b.guest_name })
++      return
++    }
+     setSel(b)
+     setError(null)
+     setDatePreview(null)
+@@ -645,7 +675,9 @@
+                             <button key={b.name}
+                               type="button"
+                               data-stay={b.name}
+-                              onPointerDown={(ev) => beginDrag(ev, b, "move")}
++                              onPointerDown={(ev) => { setHover(null); beginDrag(ev, b, "move") }}
++                              onMouseEnter={(ev) => { if (!dd) setHover({ b, room: room.room_number, rect: ev.currentTarget.getBoundingClientRect(), conflict: !!inConflict }) }}
++                              onMouseLeave={() => setHover(null)}
+                               onClick={() => {
+                                 if (suppressClick.current) return
+                                 openBooking(b)
+@@ -662,7 +694,7 @@
+                                 inConflict && "ring-2 ring-rose-500 ring-offset-1",
+                                 dd && "pointer-events-none z-20 cursor-grabbing opacity-90 shadow-lg ring-2 ring-white",
+                               )}
+-                              title={(`${b.guest_name} · ${t(seg.label)} · ${b.check_in_date}${eta ? ` ${eta}` : ""} → ${b.check_out_date}${etd ? ` ${etd}` : ""}` +
++                              aria-label={(`${b.guest_name} · ${t(seg.label)} · ${b.check_in_date}${eta ? ` ${eta}` : ""} → ${b.check_out_date}${etd ? ` ${etd}` : ""}` +
+                                 (inConflict ? ` · ${t("CHANGEOVER CONFLICT")}` : ""))}>
+                               {/* drag handles: arrival (not once checked in) and departure */}
+                               {resizable && b.status === "Confirmed" && s0 >= 0 && (
+@@ -824,6 +856,12 @@
+           }}
+         />
+       )}
++      {hover && <TapeHover {...hover} />}
++      {detail && (
++        <Sheet wide title={translate(detail.guest)} description={detail.name} onClose={() => { setDetail(null); load() }}>
++          <ReservationDetail row={{ name: detail.name }} reload={load} onClose={() => { setDetail(null); load() }} />
++        </Sheet>
++      )}
+       {sel && (
+         <Sheet
+           title={translate(sel.guest_name)}
+@@ -1100,3 +1138,54 @@
+     </div>
+   )
+ }
++
++
++/* SR: what the desk wants to know about a stay without opening it. A fixed card by the bar, shown while the
++   mouse rests on it. The click on the bar opens the booking. */
++function TapeHover({ b, room, rect, conflict }: { b: TapeBooking; room: string; rect: DOMRect; conflict: boolean }) {
++  const { t } = useT()
++  const tip = b.tip
++  const W = 340
++  const left = Math.max(8, Math.min(rect.left, window.innerWidth - W - 8))
++  const below = rect.bottom < window.innerHeight * 0.55
++  const pos = below ? { top: rect.bottom + 6 } : { bottom: window.innerHeight - rect.top + 6 }
++  const money = (n: number) => `${cur()}${fmtAmount(n)}`
++  const rows: [string, React.ReactNode][] = [
++    [t("Name"), <b key="n">{b.guest_name}</b>],
++    tip?.phone ? [t("Phone"), tip.phone] : null,
++    [t("Status"), t(b.status)],
++    [t("Room"), room],
++    [t("Arrival"), `${b.check_in_date}${hhmm(b.planned_check_in_time) ? ` ${hhmm(b.planned_check_in_time)}` : ""}`],
++    [t("Departure"), `${b.check_out_date}${hhmm(b.planned_check_out_time) ? ` ${hhmm(b.planned_check_out_time)}` : ""}`],
++    tip ? [t("Nights"), String(tip.nights)] : null,
++    [t("Guests"), `${b.adults ?? "-"} ${t("adults")}${tip?.children ? ` · ${tip.children} ${t("children")}` : ""}`],
++    [t("Booked via"), [b.source, tip?.channel].filter(Boolean).join(" · ") || "-"],
++    tip?.company ? [t("Company"), tip.company] : null,
++    tip?.meal_plan ? [t("Meal plan"), tip.meal_plan] : null,
++    tip?.agreed_rate
++      ? [t("Agreed rate"), `${money(tip.agreed_rate)}${tip.tax_mode ? ` ${tip.tax_mode === "Included" ? t("incl. tax") : t("excl. tax")}` : ""}${tip.meal_plan ? ` · ${t("meal included")}` : ""}`]
++      : null,
++    tip ? [t("Total / paid"), `${money(tip.total)} / ${money(tip.advance_paid)}`] : null,
++    tip?.group ? [t("Group"), `${tip.group}${tip.group_rooms ? ` · ${tip.group_rooms} ${t("rooms")}` : ""}`] : null,
++    tip?.special_requests ? [t("Special requests"), tip.special_requests] : null,
++    tip?.internal_remarks ? [t("Internal remarks"), tip.internal_remarks] : null,
++    tip?.requests?.length
++      ? [t("Open requests"), tip.requests.map((r) => `${r.kind ?? r.department}${r.due_at ? ` ${r.due_at.slice(11, 16)}` : ""}: ${r.text}`).join(" · ")]
++      : null,
++  ].filter(Boolean) as [string, React.ReactNode][]
++  return (
++    <div role="tooltip" style={{ left, width: W, ...pos }}
++      className="pointer-events-none fixed z-40 rounded-lg border border-zinc-300 bg-white p-2.5 text-xs text-zinc-800 shadow-xl">
++      <dl className="grid grid-cols-[6.5rem_1fr] gap-x-2 gap-y-0.5">
++        {rows.map(([k, v], i) => (
++          <div key={i} className="contents">
++            <dt className="text-zinc-500">{k}</dt>
++            <dd className="break-words">{v}</dd>
++          </div>
++        ))}
++      </dl>
++      {conflict && <p className="mt-1 font-semibold text-rose-700">{t("CHANGEOVER CONFLICT")}</p>}
++      <p className="mt-1.5 border-t border-zinc-200 pt-1 text-zinc-500">{t("Click to open the booking")}</p>
++    </div>
++  )
++}
