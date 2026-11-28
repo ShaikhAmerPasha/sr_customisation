@@ -53,3 +53,7 @@ jspm_packages/
 
 # Aider AI Chat
 .aider*
+
+# built by scripts/build_frontend.sh on deploy
+sr_customisation/public/frontend/
+.build/

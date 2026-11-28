@@ -13,6 +13,18 @@ from frappe.utils import cint, date_diff, flt, add_days, today
 
 import kamra.api as kamra_api
 
+# Kamra lets only Revenue Managers and admins set nightly prices. Our wrappers
+# below check the front desk discount policy first and then raise this flag
+# for that one call, so the front desk may use an agreed rate.
+_orig_can_set_rate = kamra_api._can_set_rate
+
+
+def _can_set_rate_or_flag() -> bool:
+	return bool(frappe.flags.get("rate_override_allowed")) or _orig_can_set_rate()
+
+
+kamra_api._can_set_rate = _can_set_rate_or_flag
+
 _EXTRA = ("agreed_rate", "agreed_rate_tax_mode", "rate_approved_by", "rate_discount_reason", "gst_number",
 	"internal_remarks", "new_company")
 

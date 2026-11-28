@@ -1,0 +1,8 @@
+{
+  "name": "sr_customisation",
+  "private": true,
+  "description": "Builds Kamra's screens with the SR customisations applied. Frappe Cloud runs `yarn build` on deploy.",
+  "scripts": {
+    "build": "bash scripts/build_frontend.sh"
+  }
+}

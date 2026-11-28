@@ -296,3 +296,8 @@ override_whitelisted_methods = {
 doc_events = {
 	"Corporate Account": {"validate": "sr_customisation.gst.corporate_validate"},
 }
+
+# serves the SR build of Kamra's screens (steps aside if it is missing or stale)
+page_renderer = ["sr_customisation.renderer.SRKamraRenderer"]
+
+after_migrate = ["sr_customisation.install.after_migrate"]
