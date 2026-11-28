@@ -295,6 +295,13 @@ override_whitelisted_methods = {
 	"kamra.api.save_group_blocks": "sr_customisation.rates.save_group_blocks",
 	"kamra.api.group_price_preview": "sr_customisation.rates.group_price_preview",
 	"kamra.api.create_group_with_rooming_list": "sr_customisation.rates.create_group_with_rooming_list",
+	# the bill shows no separate meal price when the agreed rate includes the meal
+	"kamra.api.folio_invoice": "sr_customisation.folio_view.folio_invoice",
+	# a closed business day stays closed
+	"kamra.api.cancel_invoice": "sr_customisation.day_lock.cancel_invoice",
+	"kamra.api.void_folio_charge": "sr_customisation.day_lock.void_folio_charge",
+	"kamra.api.add_folio_charge": "sr_customisation.day_lock.add_folio_charge",
+	"kamra.api.refund_folio_payment": "sr_customisation.day_lock.refund_folio_payment",
 }
 
 doc_events = {

@@ -290,5 +290,17 @@
   "read_only": 1,
   "hidden": 1,
   "insert_after": "sr_due_at"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Property",
+  "module": "SR Customisation",
+  "name": "Property-sr_lock_closed_days",
+  "fieldname": "sr_lock_closed_days",
+  "fieldtype": "Check",
+  "label": "Lock closed business days",
+  "default": "1",
+  "insert_after": "sr_rate_policy_sb",
+  "description": "After the night audit nothing from an earlier day can be cancelled, voided or posted. Corrections go on today's date."
  }
 ]

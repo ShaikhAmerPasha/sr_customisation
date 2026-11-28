@@ -1,0 +1,25 @@
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -206,6 +206,13 @@
+   const [changingGuest, setChangingGuest] = useState(false)
+   const { allowed } = useAuth()
+   const [declineReason, setDeclineReason] = useState("")
++  // SR: with an agreed rate the stay is priced by that rate, so the room-only night rate is not shown
++  const [srAgreed, setSrAgreed] = useState(false)
++  useEffect(() => {
++    call<{ agreed_rate: number | null }>("sr_customisation.stay_notes.reservation_extras", { reservation: String(row.name) })
++      .then((x) => setSrAgreed(Boolean(x.agreed_rate)))
++      .catch(() => {})
++  }, [row.name])
+ 
+   const refresh = useCallback(() => {
+     reservationDetail(name)
+@@ -577,7 +584,7 @@
+               }`}
+             />
+             {d.eta && <Field label={translate("ETA")} value={d.eta} />}
+-            {d.night_rates && d.night_rates.length > 0 && (
++            {d.night_rates && d.night_rates.length > 0 && !srAgreed && (
+               <Field
+                 label={translate("Confirmed rate / night")}
+                 value={
