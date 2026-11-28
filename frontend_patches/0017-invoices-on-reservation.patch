@@ -1,0 +1,81 @@
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -47,6 +47,7 @@
+ import StayInstructions from "../components/StayInstructions"
+ import StayRates from "../components/StayRates"
+ import SrBookingNotes from "../components/SrBookingNotes"
++import SrInvoices from "../components/SrInvoices"
+ import ChangeGuestDialog from "../components/ChangeGuestDialog"
+ import { useAuth } from "../lib/auth"
+ import { cur, fmtAmount } from "../lib/money"
+@@ -345,6 +346,7 @@
+       </div>
+ 
+       {/* primary actions */}
++      {d.status === "Checked Out" && <SrInvoices reservation={name} />}
+       <div className="flex flex-wrap items-center gap-2">
+         {d.status === "Waitlist" && (
+           <Button
+--- /dev/null
++++ b/frontend/src/components/SrInvoices.tsx
+@@ -0,0 +1,60 @@
++import { useEffect, useState } from "react"
++import { FileText } from "lucide-react"
++import { call } from "../lib/api"
++import { serverError } from "../lib/resource"
++import { fmtAmount } from "../lib/money"
++import { t as translate, useUILanguage } from "../lib/i18n"
++
++interface Inv {
++  folio: string
++  folio_type: string
++  invoice_number: string
++  grand_total: number
++}
++
++/** SR: the invoices of a checked-out stay: download the PDF, or send it to the guest on WhatsApp. WhatsApp
++ *  opens on the guest's number with the message ready, and the PDF downloads to attach. */
++export default function SrInvoices({ reservation }: { reservation: string }) {
++  useUILanguage()
++  const [rows, setRows] = useState<Inv[]>([])
++  const [error, setError] = useState<string | null>(null)
++
++  useEffect(() => {
++    call<Inv[]>("sr_customisation.invoice_pdf.invoices", { reservation }).then(setRows).catch(() => setRows([]))
++  }, [reservation])
++
++  async function send(folio: string) {
++    setError(null)
++    try {
++      const info = await call<{ phone: string | null; message: string }>(
++        "sr_customisation.invoice_pdf.whatsapp_info", { folio })
++      const digits = (info.phone ?? "").replace(/\D/g, "")
++      if (!digits) { setError(translate("This guest has no phone number on file.")); return }
++      window.open(`/api/method/sr_customisation.invoice_pdf.download?folio=${encodeURIComponent(folio)}`, "_blank")
++      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(info.message)}`, "_blank")
++    } catch (e) {
++      setError(serverError(e))
++    }
++  }
++
++  if (!rows.length) return null
++  return (
++    <div className="flex flex-wrap items-center gap-2">
++      {rows.map((r) => (
++        <span key={r.folio} className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 px-2.5 py-1 text-sm">
++          <FileText className="size-4 text-zinc-400" aria-hidden />
++          <b>{r.invoice_number}</b>
++          <span className="text-zinc-500">{fmtAmount(r.grand_total)}</span>
++          <a className="font-medium text-brand-700 hover:underline" target="_blank" rel="noreferrer"
++            href={`/api/method/sr_customisation.invoice_pdf.download?folio=${encodeURIComponent(r.folio)}`}>
++            {translate("PDF")}
++          </a>
++          <button type="button" className="font-medium text-emerald-700 hover:underline" onClick={() => void send(r.folio)}>
++            {translate("WhatsApp")}
++          </button>
++        </span>
++      ))}
++      {error && <span className="text-xs text-rose-700">{error}</span>}
++    </div>
++  )
++}

@@ -1,0 +1,54 @@
+--- a/frontend/src/components/CheckOutDialog.tsx
++++ b/frontend/src/components/CheckOutDialog.tsx
+@@ -739,6 +739,22 @@
+     }
+   }
+ 
++  /** SR: the invoice goes to the guest on WhatsApp. The PDF downloads, and WhatsApp opens on the guest's
++   *  number with the message ready; attach the PDF and send. */
++  async function sendOnWhatsApp(folio: string) {
++    setError(null)
++    try {
++      const info = await call<{ phone: string | null; message: string; auto: boolean }>(
++        "sr_customisation.invoice_pdf.whatsapp_info", { folio })
++      const digits = (info.phone ?? "").replace(/\D/g, "")
++      if (!digits) { setError(t("This guest has no phone number on file.")); return }
++      window.open(`/api/method/sr_customisation.invoice_pdf.download?folio=${encodeURIComponent(folio)}`, "_blank")
++      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(info.message)}`, "_blank")
++    } catch (e) {
++      setError(serverError(e))
++    }
++  }
++
+   const readyInvoices = readyToInvoice(ctx)
+   const invoicesPending = checkedOut && readyInvoices.length > 0
+   const tillBlocksInvoice = Boolean(invoicesPending && ctx && !ctx.till.open)
+@@ -1638,11 +1654,23 @@
+                             ) : null}
+                           </span>
+                           {f.status === "Closed" ? (
+-                            <a href={folioLink(f.folio)} target="_blank" rel="noreferrer"
+-                              className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline">
+-                              <Printer className="size-4" aria-hidden />
+-                              {t("View or print")}
+-                            </a>
++                            <span className="flex flex-wrap items-center gap-3">
++                              <a href={folioLink(f.folio)} target="_blank" rel="noreferrer"
++                                className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline">
++                                <Printer className="size-4" aria-hidden />
++                                {t("View or print")}
++                              </a>
++                              <a href={`/api/method/sr_customisation.invoice_pdf.download?folio=${encodeURIComponent(f.folio)}`}
++                                target="_blank" rel="noreferrer"
++                                className="font-medium text-brand-700 hover:underline">
++                                {t("Download PDF")}
++                              </a>
++                              <button type="button" disabled={busy}
++                                onClick={() => void sendOnWhatsApp(f.folio)}
++                                className="font-medium text-emerald-700 hover:underline">
++                                {t("Send on WhatsApp")}
++                              </button>
++                            </span>
+                           ) : !f.has_charges ? (
+                             <span className="text-xs text-zinc-500">{t("Nothing to invoice")}</span>
+                           ) : Math.abs(f.balance) > EPS ? (
