@@ -213,5 +213,49 @@
   "read_only": 1,
   "insert_after": "sr_agreed_rate_typed",
   "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Group Booking-sr_rate_sb",
+  "dt": "Group Booking",
+  "fieldname": "sr_rate_sb",
+  "fieldtype": "Section Break",
+  "label": "Group rate approval (SR)",
+  "insert_after": "notes",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Group Booking-sr_rate_tax_mode",
+  "dt": "Group Booking",
+  "fieldname": "sr_rate_tax_mode",
+  "fieldtype": "Select",
+  "label": "Group rate tax mode",
+  "insert_after": "sr_rate_sb",
+  "module": "SR Customisation",
+  "options": "\nIncluded\nExcluded",
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Group Booking-rate_approved_by",
+  "dt": "Group Booking",
+  "fieldname": "rate_approved_by",
+  "fieldtype": "Data",
+  "label": "Rate approved by",
+  "insert_after": "sr_rate_tax_mode",
+  "module": "SR Customisation",
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Group Booking-rate_discount_reason",
+  "dt": "Group Booking",
+  "fieldname": "rate_discount_reason",
+  "fieldtype": "Small Text",
+  "label": "Reason for discount",
+  "insert_after": "rate_approved_by",
+  "module": "SR Customisation",
+  "read_only": 1
  }
 ]

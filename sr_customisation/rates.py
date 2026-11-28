@@ -14,6 +14,17 @@ from frappe.utils import cint, date_diff, flt, add_days, today
 
 import kamra.api as kamra_api
 
+# Kamra lets only Revenue Managers and admins set a group (block) rate. create_group_with_rooming_list
+# below checks the front desk discount policy first, then sets a flag for that one call.
+_orig_can_set_rate = kamra_api._can_set_rate
+
+
+def _can_set_rate_or_flag() -> bool:
+	return bool(frappe.flags.get("sr_group_rate_ok")) or _orig_can_set_rate()
+
+
+kamra_api._can_set_rate = _can_set_rate_or_flag
+
 _EXTRA = ("agreed_rate", "agreed_rate_tax_mode", "rate_approved_by", "rate_discount_reason", "gst_number",
 	"internal_remarks", "new_company")
 
@@ -29,7 +40,7 @@ def _limit(property: str) -> float:
 
 
 def _exempt() -> bool:
-	return kamra_api._can_set_rate()
+	return _orig_can_set_rate()
 
 
 def _meal_per_night(property, meal_plan, adults, children):
@@ -300,3 +311,62 @@ def add_approver(property: str, name: str):
 		have.append(name)
 		frappe.db.set_value("Property", property, "rate_approvers", "\n".join(have), update_modified=False)
 	return have
+
+
+_GROUP_EXTRA = ("agreed_rate_tax_mode", "rate_approved_by", "rate_discount_reason")
+
+
+def _group_blocks(kw: dict):
+	"""Turn the typed group rate of each block row into the property's own tax basis.
+	Returns (extra, infos, prop)."""
+	from kamra.booking_refs import resolve_room_type
+
+	kw.pop("cmd", None)
+	extra = {k: kw.pop(k, None) for k in _GROUP_EXTRA}
+	prop, cin, cout = kw["property"], kw["check_in_date"], kw["check_out_date"]
+	blocks = frappe.parse_json(kw["blocks"]) if isinstance(kw.get("blocks"), str) else kw.get("blocks") or []
+	infos = []
+	for b in blocks:
+		typed = flt(b.get("block_rate"))
+		if typed > 0:
+			rt = resolve_room_type(prop, b.get("room_type"))
+			info = _agreed_info(prop, rt, cin, cout, 2, 0, None, kw.get("company"), typed, extra.get("agreed_rate_tax_mode"))
+			b["block_rate"] = info["shown"]
+			infos.append(info)
+	kw["blocks"] = blocks
+	return extra, infos, prop
+
+
+@frappe.whitelist()
+def group_price_preview(**kw):
+	_group_blocks(kw)
+	out = kamra_api.group_price_preview(**kw)
+	if isinstance(out, dict):
+		out["can_set_rate"] = True  # the policy is enforced when the group is saved
+	return out
+
+
+@frappe.whitelist(methods=["POST"])
+def create_group_with_rooming_list(**kw):
+	extra, infos, prop = _group_blocks(kw)
+	approver = reason = None
+	if infos:
+		approver, reason = _enforce(prop, infos, extra)
+		frappe.flags.sr_group_rate_ok = True
+	try:
+		out = kamra_api.create_group_with_rooming_list(**kw)
+	finally:
+		frappe.flags.sr_group_rate_ok = None
+	if infos and isinstance(out, dict) and out.get("group_booking"):
+		from frappe.utils import fmt_money
+
+		g = out["group_booking"]
+		worst = max(i["discount_pct"] for i in infos)
+		frappe.db.set_value("Group Booking", g, {
+			"sr_rate_tax_mode": infos[0]["mode"], "rate_approved_by": approver, "rate_discount_reason": reason})
+		text = _("Group rate typed {0}, tax {1}; largest discount {2}% against the system rate.").format(
+			", ".join(fmt_money(i["typed"]) for i in infos), _(infos[0]["mode"].lower()), round(worst, 1))
+		if approver:
+			text += " " + _("Approved by {0}: {1}").format(approver, reason or "-")
+		frappe.get_doc("Group Booking", g).add_comment("Comment", text)
+	return out

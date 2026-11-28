@@ -21,6 +21,9 @@ the build is redone.
    still has every function and field we use, and that the screens match the version.
 4. Open New booking in the browser and make a test booking.
 
+Patches are applied in file-name order. `0002-group-booking-single-page.patch` uses the
+`compact` option that `0001` adds to the phone input, so keep them in that order.
+
 ## If the check says CONFLICT
 
 The patch cannot be applied as it is, because Kamra changed the same lines.

@@ -1,5 +1,5 @@
 diff --git a/frontend/src/components/GroupBookingDialog.tsx b/frontend/src/components/GroupBookingDialog.tsx
-index 17ed9f45..2f641c42 100644
+index 17ed9f45..67fa6951 100644
 --- a/frontend/src/components/GroupBookingDialog.tsx
 +++ b/frontend/src/components/GroupBookingDialog.tsx
 @@ -1,5 +1,5 @@
@@ -9,7 +9,22 @@ index 17ed9f45..2f641c42 100644
  import { Link } from "react-router-dom"
  
  import {
-@@ -68,7 +68,7 @@ const MASTER_PAYS: { value: string; label: string }[] = [
+@@ -38,6 +38,14 @@ interface Guest {
+   check_in_date?: string
+   check_out_date?: string
+ }
++interface RateCtx {
++  system_net: number
++  system_incl: number
++  tax_percent: number
++  limit_percent: number
++  approvers: string[]
++  exempt: boolean
++}
+ interface Prices {
+   rows: { room_type: string; room_type_name: string; rooms: number; room_nights: number;
+           group_rate: boolean; rate: number; before_tax: number; tax: number; levy: number; total: number }[]
+@@ -68,7 +76,7 @@ const MASTER_PAYS: { value: string; label: string }[] = [
  ]
  
  const inputCls =
@@ -18,7 +33,7 @@ index 17ed9f45..2f641c42 100644
    "focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
  
  const ymd = (x: Date) =>
-@@ -111,6 +111,19 @@ export function parseGuestRows(text: string): string[][] {
+@@ -111,6 +119,19 @@ export function parseGuestRows(text: string): string[][] {
    return rows.filter((r) => r[0])
  }
  
@@ -38,7 +53,7 @@ index 17ed9f45..2f641c42 100644
  export default function GroupBookingDialog(props: {
    onClose: () => void
    onDone: (group?: string) => void
-@@ -118,7 +131,6 @@ export default function GroupBookingDialog(props: {
+@@ -118,7 +139,6 @@ export default function GroupBookingDialog(props: {
    const { t } = useT()
    const today = ymd(new Date())
    const [options, setOptions] = useState<BookingOptions | null>(null)
@@ -46,7 +61,15 @@ index 17ed9f45..2f641c42 100644
    const [busy, setBusy] = useState(false)
    const [error, setError] = useState<string | null>(null)
    const [notice, setNotice] = useState<string | null>(null)
-@@ -147,7 +159,6 @@ export default function GroupBookingDialog(props: {
+@@ -144,10 +164,14 @@ export default function GroupBookingDialog(props: {
+   const fileRef = useRef<HTMLInputElement>(null)
+   const [result, setResult] = useState<Result | null>(null)
+   const [prices, setPrices] = useState<Prices | null>(null)
++  // group rate: typed with or without tax, against each room type's system rate
++  const [rateMode, setRateMode] = useState<"Included" | "Excluded">("Excluded")
++  const [ctxByType, setCtxByType] = useState<Record<string, RateCtx>>({})
++  const [approver, setApprover] = useState("")
++  const [discReason, setDiscReason] = useState("")
    const [ownDates, setOwnDates] = useState(false)
    const [contract, setContract] = useState({ deposit_due: "", attrition_pct: "", quotation_only: false })
    // the less common choices (group rate, rooms per night, deposit, shortfall) stay folded away
@@ -54,12 +77,74 @@ index 17ed9f45..2f641c42 100644
  
    useEffect(() => {
      getBookingOptions()
-@@ -254,7 +265,36 @@ export default function GroupBookingDialog(props: {
+@@ -175,17 +199,18 @@ export default function GroupBookingDialog(props: {
+       block_rate: Number(b.rate) || 0,
+       nightly_counts: perNight(b) ? Object.fromEntries(nights.map((d) => [d, b.nightly?.[d] ?? 0])) : undefined,
+     }))
+-  const blockKey = JSON.stringify([blockPayload, g.check_in_date, g.check_out_date])
++  const blockKey = JSON.stringify([blockPayload, g.check_in_date, g.check_out_date, rateMode])
+ 
+   // what the block costs, priced by the server as the quotation will be
+   useEffect(() => {
+     if (!blockPayload.length || g.check_out_date <= g.check_in_date) { setPrices(null); return }
+     const timer = setTimeout(() => {
+-      call<Prices>("kamra.api.group_price_preview", {
++      call<Prices>("sr_customisation.rates.group_price_preview", {
+         property: getCurrentProperty(),
+         check_in_date: g.check_in_date,
+         check_out_date: g.check_out_date,
+         blocks: blockPayload,
++        agreed_rate_tax_mode: rateMode,
+       }).then(setPrices).catch(() => setPrices(null))
+     }, 400)
+     return () => clearTimeout(timer)
+@@ -222,6 +247,40 @@ export default function GroupBookingDialog(props: {
+   // each guest's own nights: offered whenever rooms differ per night
+   const datesOn = ownDates || anyNightly
+   const total = Object.values(blockedByType).reduce((s, n) => s + n, 0)
++
++  // each room type's system rate, for the group rate column
++  const typeKey = Array.from(new Set(blocks.map((b) => b.room_type).filter(Boolean))).join(",")
++  useEffect(() => {
++    const types = typeKey ? typeKey.split(",") : []
++    if (!types.length || g.check_out_date <= g.check_in_date || g.check_in_date < today) {
++      setCtxByType({})
++      return
++    }
++    let live = true
++    Promise.all(
++      types.map((rt) =>
++        call<RateCtx>("sr_customisation.rates.rate_context", {
++          property: getCurrentProperty(), room_type: rt,
++          check_in_date: g.check_in_date, check_out_date: g.check_out_date, adults: 2, children: 0,
++        }).then((c) => [rt, c] as const).catch(() => null),
++      ),
++    ).then((rs) => live && setCtxByType(Object.fromEntries(rs.filter((r): r is readonly [string, RateCtx] => !!r))))
++    return () => {
++      live = false
++    }
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [typeKey, g.check_in_date, g.check_out_date])
++  const anyCtx = Object.values(ctxByType)[0]
++  const limitPct = anyCtx?.limit_percent ?? 10
++  const rowPct = (b: BlockRow): number | null => {
++    const typed = Number(b.rate) || 0
++    const c = ctxByType[b.room_type]
++    if (!typed || !c || c.system_net <= 0) return null
++    const net = rateMode === "Included" ? typed / (1 + c.tax_percent / 100) : typed
++    return (1 - net / c.system_net) * 100
++  }
++  const overRows = blocks.flatMap((b, i) => ((rowPct(b) ?? 0) > limitPct + 1e-9 ? [i + 1] : []))
++  const rateNeedsApproval = overRows.length > 0 && !anyCtx?.exempt && (!approver || !discReason.trim())
+   // rooms of a type kept on one night
+   const roomsOnNight = (rt: string, d: string) =>
+     blocks.filter((b) => b.room_type === rt).reduce((s, b) => {
+@@ -254,7 +313,37 @@ export default function GroupBookingDialog(props: {
    const step2Ok = total > 0 && blocks.every((b) => b.room_type && peak(b) > 0) && !shortTypes.length
    const masterNamed = !!rooming[masterKey]?.guest_name.trim() && slots.some((s) => s.key === masterKey)
    const step3Ok = (!byMain || masterNamed) && !shortTypes.length
 -  const stepOk = [step1Ok, step2Ok, step3Ok][step - 1]
-+  const allOk = !!step1Ok && !!step2Ok && !!step3Ok
++  const allOk = !!step1Ok && !!step2Ok && !!step3Ok && !rateNeedsApproval
 +  // why Save / Book are off, in plain words
 +  const problems: string[] = []
 +  if (!g.group_name.trim()) problems.push(t("the group name"))
@@ -69,6 +154,7 @@ index 17ed9f45..2f641c42 100644
 +  if (!byMain && !g.company) problems.push(t("the company"))
 +  if (total === 0 || blocks.some((b) => !b.room_type || peak(b) <= 0)) problems.push(t("at least one room"))
 +  if (shortTypes.length) problems.push(t("fewer rooms (not enough are free)"))
++  if (rateNeedsApproval) problems.push(t("who approved the discount, and why"))
 +
 +  // anything typed that closing would lose; the main guest filling room 1 does not count
 +  const hasData =
@@ -92,7 +178,7 @@ index 17ed9f45..2f641c42 100644
  
    // the pattern shown in the empty paste box, with the property's own room types
    const rtNames = options?.room_types.map((x) => x.room_type_name) ?? []
-@@ -270,16 +310,24 @@ export default function GroupBookingDialog(props: {
+@@ -270,16 +359,24 @@ export default function GroupBookingDialog(props: {
    const setGuest = (key: string, patch: Partial<Guest>) =>
      setRooming((r) => ({ ...r, [key]: { ...(r[key] ?? { guest_name: "", phone: "", others: "" }), ...patch } }))
  
@@ -126,7 +212,7 @@ index 17ed9f45..2f641c42 100644
  
    /** Fill the rooming list from imported rows (Name, Phone, Room type). A
     *  row naming a room type goes to a room of that type. When every blocked
-@@ -344,6 +392,7 @@ export default function GroupBookingDialog(props: {
+@@ -344,6 +441,7 @@ export default function GroupBookingDialog(props: {
    }
  
    async function create(quotationOnly = false) {
@@ -134,7 +220,25 @@ index 17ed9f45..2f641c42 100644
      setBusy(true)
      setError(null)
      const guests = named.map((s) => ({
-@@ -379,35 +428,38 @@ export default function GroupBookingDialog(props: {
+@@ -356,7 +454,7 @@ export default function GroupBookingDialog(props: {
+     }))
+     const masterIndex = named.findIndex((s) => s.key === masterKey)
+     try {
+-      const out = await call<Result>("kamra.api.create_group_with_rooming_list", {
++      const out = await call<Result>("sr_customisation.rates.create_group_with_rooming_list", {
+         property: getCurrentProperty(),
+         group_name: g.group_name.trim(),
+         group_type: g.group_type,
+@@ -367,6 +465,8 @@ export default function GroupBookingDialog(props: {
+         deposit_due: Number(contract.deposit_due) || 0,
+         attrition_pct: Number(contract.attrition_pct) || 0,
+         quotation_only: quotationOnly ? 1 : 0,
++        agreed_rate_tax_mode: rateMode,
++        ...(overRows.length > 0 ? { rate_approved_by: approver, rate_discount_reason: discReason.trim() } : {}),
+         phone: g.phone || undefined,
+         company: byMain ? undefined : g.company,
+         ...(byMain ? { master_index: Math.max(0, masterIndex), master_pays: pays } : {}),
+@@ -379,35 +479,38 @@ export default function GroupBookingDialog(props: {
      }
    }
  
@@ -189,7 +293,7 @@ index 17ed9f45..2f641c42 100644
            {error && (
              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>
            )}
-@@ -451,34 +503,35 @@ export default function GroupBookingDialog(props: {
+@@ -451,34 +554,35 @@ export default function GroupBookingDialog(props: {
                  </ul>
                )}
              </div>
@@ -235,7 +339,7 @@ index 17ed9f45..2f641c42 100644
                    <label className="flex items-center gap-2">
                      <input type="radio" checked={byMain} onChange={() => setG({ ...g, payer: "main" })} />
                      {t("The main room's guest")}
-@@ -491,58 +544,56 @@ export default function GroupBookingDialog(props: {
+@@ -491,58 +595,78 @@ export default function GroupBookingDialog(props: {
                </fieldset>
                {!byMain && (
                  <label className="block sm:col-span-2">
@@ -269,12 +373,23 @@ index 17ed9f45..2f641c42 100644
 +            </Sec>
 +            <Sec n="2" title={t("Rooms")}>
 +            <div className="space-y-2">
++              <div className="flex items-center justify-end gap-2 text-[11px] font-medium text-zinc-600">
++                {t("Group rate is typed")}
++                <div role="radiogroup" aria-label={t("Tax")} className="flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5 text-xs">
++                  {(["Included", "Excluded"] as const).map((m) => (
++                    <button key={m} type="button" role="radio" aria-checked={rateMode === m} onClick={() => setRateMode(m)}
++                      className={"rounded px-2 py-0.5 font-medium " + (rateMode === m ? "bg-white text-brand-800 shadow-sm" : "text-zinc-500 hover:text-zinc-700")}>
++                      {m === "Included" ? t("incl. tax") : t("excl. tax")}
++                    </button>
++                  ))}
++                </div>
++              </div>
                {blocks.map((b, i) => {
                  const over = !perNight(b) && free[b.room_type] !== undefined && (blockedByType[b.room_type] ?? 0) > free[b.room_type]
                  const price = prices?.rows.find((r) => r.room_type === b.room_type)
                  return (
 -                  <div key={i} className="grid items-end gap-2 rounded-lg border border-zinc-200 p-3 sm:grid-cols-[2fr_6rem_8rem_auto]">
-+                  <div key={i} className="grid items-end gap-x-2 gap-y-1 rounded-md border border-zinc-200 p-2 sm:grid-cols-[2fr_5rem_9rem_auto]">
++                  <div key={i} className="grid items-end gap-x-2 gap-y-1 rounded-md border border-zinc-200 p-2 sm:grid-cols-[2fr_4.5rem_7rem_8rem_6.5rem_auto]">
                      <label className="block">
 -                      <span className="mb-1 block text-xs text-zinc-500">{t("Room type")}</span>
 +                      <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{t("Room type")}</span>
@@ -289,28 +404,84 @@ index 17ed9f45..2f641c42 100644
                          onChange={(e) => setBlock(i, { count: Math.max(0, Number(e.target.value) || 0) })} />
                      </label>
 -                    {more || b.rate ? (
++                    <label className="block">
++                      <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{t("System rate")}</span>
++                      <input className={inputCls + " bg-zinc-50 text-zinc-500"} readOnly tabIndex={-1}
++                        value={ctxByType[b.room_type] ? money(rateMode === "Included" ? ctxByType[b.room_type].system_incl : ctxByType[b.room_type].system_net) : ""} />
++                    </label>
 +                    {(
                        <label className="block">
 -                        <span className="mb-1 block text-xs text-zinc-500">{t("Group rate / night")}</span>
 +                        <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{t("Group rate / night")}</span>
                          <input type="number" min={0} className={inputCls} value={b.rate} placeholder={t("Normal price")}
-                           disabled={prices?.can_set_rate === false}
-                           title={prices?.can_set_rate === false ? t("Only a Revenue Manager or Hotel Admin can set a group rate.") : undefined}
+-                          disabled={prices?.can_set_rate === false}
+-                          title={prices?.can_set_rate === false ? t("Only a Revenue Manager or Hotel Admin can set a group rate.") : undefined}
                            onChange={(e) => setBlock(i, { rate: e.target.value })} />
                        </label>
 -                    ) : <span />}
 +                    )}
++                    {(() => {
++                      const pct = rowPct(b)
++                      return (
++                        <span className={"pb-1 text-xs font-medium " + (pct === null ? "text-zinc-400" : pct > limitPct + 1e-9 ? "text-amber-700" : "text-zinc-500")}>
++                          {pct === null ? "" : pct > 0.05 ? t("{pct}% below", { pct: pct.toFixed(1) }) : pct < -0.05 ? t("{pct}% ABOVE", { pct: (-pct).toFixed(1) }) : t("equal")}
++                        </span>
++                      )
++                    })()}
                      <button aria-label={t("Remove room row")} disabled={blocks.length === 1}
                        onClick={() => setBlocks((bs) => bs.filter((_, j) => j !== i))}
                        className="pb-2 text-zinc-300 hover:text-rose-500 disabled:opacity-30">
                        <Trash2 className="size-4" />
                      </button>
 -                    <label className={`items-center gap-2 text-xs text-zinc-600 sm:col-span-4 ${nights.length > 1 && (more || b.nightly) ? "flex" : "hidden"}`}>
-+                    <label className={`items-center gap-2 text-xs text-zinc-600 sm:col-span-4 ${nights.length > 1 ? "flex" : "hidden"}`}>
++                    <label className={`items-center gap-2 text-xs text-zinc-600 sm:col-span-6 ${nights.length > 1 ? "flex" : "hidden"}`}>
                        <input type="checkbox" checked={!!perNight(b)}
                          onChange={(e) => setBlock(i, {
                            nightly: e.target.checked ? Object.fromEntries(nights.map((d) => [d, b.count])) : null,
-@@ -575,13 +626,17 @@ export default function GroupBookingDialog(props: {
+@@ -551,7 +675,7 @@ export default function GroupBookingDialog(props: {
+                       {t("Different number of rooms each night")}
+                     </label>
+                     {perNight(b) && (
+-                      <div className="flex flex-wrap gap-2 sm:col-span-4">
++                      <div className="flex flex-wrap gap-2 sm:col-span-6">
+                         {nights.map((d) => (
+                           <label key={d} className="block w-20">
+                             <span className="block text-[11px] text-zinc-500">{d.slice(5)}</span>
+@@ -561,7 +685,7 @@ export default function GroupBookingDialog(props: {
+                         ))}
+                       </div>
+                     )}
+-                    <span className={`text-xs sm:col-span-4 ${over ? "text-rose-600" : "text-zinc-500"}`}>
++                    <span className={`text-xs sm:col-span-6 ${over ? "text-rose-600" : "text-zinc-500"}`}>
+                       {free[b.room_type] !== undefined && t("{n} free on these dates", { n: String(free[b.room_type]) })}
+                       {price && ` · ${t("{rn} room-nights × {rate} + tax = {total}", {
+                         rn: String(price.room_nights), rate: money(price.rate), total: money(price.total),
+@@ -570,18 +694,42 @@ export default function GroupBookingDialog(props: {
+                   </div>
+                 )
+               })}
++              {overRows.length > 0 && (
++                <div className="grid gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 sm:grid-cols-6">
++                  <p className="text-xs font-medium text-amber-800 sm:col-span-6">
++                    {t("{rows} above the {pct}% front desk limit. One approver and reason cover them all.", {
++                      rows: (overRows.length > 1 ? t("Rows ") : t("Row ")) + overRows.join(", "), pct: String(limitPct),
++                    })}
++                  </p>
++                  <label className="block sm:col-span-2">
++                    <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{anyCtx?.exempt ? t("Approved by (optional)") : t("Approved by")}</span>
++                    <select className={inputCls} value={approver} onChange={(e) => setApprover(e.target.value)}>
++                      <option value="">{t("Select")}</option>
++                      {(anyCtx?.approvers ?? []).map((n) => <option key={n} value={n}>{n}</option>)}
++                    </select>
++                  </label>
++                  <label className="block sm:col-span-4">
++                    <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{t("Reason for discount")}</span>
++                    <input className={inputCls} value={discReason} onChange={(e) => setDiscReason(e.target.value)} />
++                  </label>
++                </div>
++              )}
+               <div className="flex flex-wrap items-center gap-3">
+                 <Button variant="outline" onClick={() =>
                    setBlocks((bs) => [...bs, { room_type: options?.room_types[0]?.name ?? "", count: 1, rate: "", nightly: null }])}>
                    <Plus className="size-4" />{t("Add room type")}
                  </Button>
@@ -334,7 +505,7 @@ index 17ed9f45..2f641c42 100644
                  {Object.entries(blockedByType).map(([rt, n]) => `${typeName(rt)}: ${n}`).join(" · ")}
                  {" · "}{t("{n} room(s)", { n: String(total) })}
                  {prices && (
-@@ -593,7 +648,14 @@ export default function GroupBookingDialog(props: {
+@@ -593,7 +741,14 @@ export default function GroupBookingDialog(props: {
                  )}
                </div>
              </div>
@@ -350,7 +521,7 @@ index 17ed9f45..2f641c42 100644
              <div className="space-y-3 text-sm">
                <p className="text-zinc-600">
                  {t("Name the guest for each room, one by one or from Excel. Rooms left empty stay held for the group and can be named later.")}
-@@ -646,7 +708,6 @@ export default function GroupBookingDialog(props: {
+@@ -646,7 +801,6 @@ export default function GroupBookingDialog(props: {
                      <th className="py-1 pr-2 font-medium">{t("Room type")}</th>
                      <th className="py-1 pr-2 font-medium">{t("Guest")}</th>
                      <th className="py-1 pr-2 font-medium">{t("Phone")}</th>
@@ -358,7 +529,7 @@ index 17ed9f45..2f641c42 100644
                    </tr>
                  </thead>
                  <tbody>
-@@ -682,12 +743,6 @@ export default function GroupBookingDialog(props: {
+@@ -682,12 +836,6 @@ export default function GroupBookingDialog(props: {
                            value={rooming[s.key]?.phone ?? ""}
                            onChange={(e) => setGuest(s.key, { phone: e.target.value })} />
                        </td>
@@ -371,7 +542,7 @@ index 17ed9f45..2f641c42 100644
                      </tr>
                    ))}
                  </tbody>
-@@ -696,15 +751,12 @@ export default function GroupBookingDialog(props: {
+@@ -696,15 +844,12 @@ export default function GroupBookingDialog(props: {
                  {t("{n} of {total} room(s) named.", { n: String(named.length), total: String(total) })}
                  {byMain && !masterNamed && ` ${t("Name the main room's guest to continue.")}`}
                  {named.length === total && ` ${t("Every room has a guest - paste more names to add rooms.")}`}
@@ -391,7 +562,7 @@ index 17ed9f45..2f641c42 100644
                {prices && (
                  <table className="w-full">
                    <thead>
-@@ -731,39 +783,34 @@ export default function GroupBookingDialog(props: {
+@@ -731,39 +876,34 @@ export default function GroupBookingDialog(props: {
                    </tbody>
                  </table>
                )}
@@ -450,7 +621,7 @@ index 17ed9f45..2f641c42 100644
                  <div className="font-medium">{g.group_name} · {t(g.group_type)}</div>
                  <div className="text-zinc-500">{g.check_in_date} → {g.check_out_date}</div>
                  {Object.entries(blockedByType).map(([rt, n]) => {
-@@ -779,10 +826,12 @@ export default function GroupBookingDialog(props: {
+@@ -779,10 +919,12 @@ export default function GroupBookingDialog(props: {
                  )}
                </div>
              </div>
@@ -464,7 +635,7 @@ index 17ed9f45..2f641c42 100644
            {result ? (
              <>
                <Button variant="outline" onClick={() => props.onDone()}>{t("Done")}</Button>
-@@ -790,21 +839,35 @@ export default function GroupBookingDialog(props: {
+@@ -790,21 +932,35 @@ export default function GroupBookingDialog(props: {
              </>
            ) : (
              <>

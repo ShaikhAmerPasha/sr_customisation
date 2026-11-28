@@ -29,6 +29,8 @@ def check():
 		"get_quote": {"property", "room_type", "check_in_date", "check_out_date", "meal_plan", "voucher_code"},
 		"create_booking": {"property", "room_type", "check_in_date", "check_out_date", "guest_name", "company"},
 		"create_group_booking": {"property", "group_name", "check_in_date", "check_out_date", "rooms", "guest_name", "group_type", "master_index", "master_pays"},
+		"create_group_with_rooming_list": {"property", "group_name", "check_in_date", "check_out_date", "blocks", "guests", "master_pays", "quotation_only"},
+		"group_price_preview": {"property", "check_in_date", "check_out_date", "blocks"},
 		"walk_in": {"property", "room_type", "room", "check_out_date", "guest_name"},
 	}.items():
 		fn = getattr(api, name, None)
@@ -36,6 +38,7 @@ def check():
 		if fn:
 			need(args <= _params(fn) or any(p.kind == p.VAR_KEYWORD for p in inspect.signature(fn).parameters.values()),
 			     f"kamra.api.{name} lost parameters: {sorted(args - _params(fn))}")
+	need(callable(getattr(api, "_can_set_rate", None)), "kamra.api._can_set_rate is gone (rates.py wraps it for group rates)")
 	need("agreed_rate" in _params(pricing.quote), "kamra.pricing.quote lost its agreed_rate parameter")
 	need(callable(getattr(api, "cancellation_outlook", None)), "kamra.api.cancellation_outlook is gone")
 	for name in ("room_net_rate", "room_displayed_rate", "quote", "room_gst_rate"):

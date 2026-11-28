@@ -291,6 +291,9 @@ override_whitelisted_methods = {
 	"kamra.api.get_quote": "sr_customisation.rates.get_quote",
 	"kamra.api.create_booking": "sr_customisation.rates.create_booking",
 	"kamra.api.walk_in": "sr_customisation.rates.walk_in",
+	"kamra.api.create_group_booking": "sr_customisation.rates.create_group_booking",
+	"kamra.api.group_price_preview": "sr_customisation.rates.group_price_preview",
+	"kamra.api.create_group_with_rooming_list": "sr_customisation.rates.create_group_with_rooming_list",
 }
 
 doc_events = {
