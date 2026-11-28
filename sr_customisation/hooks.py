@@ -279,3 +279,20 @@ app_license = "mit"
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
 
+
+
+# SR customisation wiring
+# -----------------------
+fixtures = [{"dt": "Custom Field", "filters": [["module", "=", "SR Customisation"]]}]
+
+# the booking screen sends an agreed rate; these wrappers turn it into the
+# nightly prices Kamra already understands and enforce the discount policy
+override_whitelisted_methods = {
+	"kamra.api.get_quote": "sr_customisation.rates.get_quote",
+	"kamra.api.create_booking": "sr_customisation.rates.create_booking",
+	"kamra.api.walk_in": "sr_customisation.rates.walk_in",
+}
+
+doc_events = {
+	"Corporate Account": {"validate": "sr_customisation.gst.corporate_validate"},
+}

@@ -1,0 +1,206 @@
+[
+ {
+  "doctype": "Custom Field",
+  "name": "Property-sr_rate_policy_sb",
+  "dt": "Property",
+  "fieldname": "sr_rate_policy_sb",
+  "fieldtype": "Section Break",
+  "label": "Front desk rate policy",
+  "insert_after": "rates_include_tax",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Property-fd_max_discount_percent",
+  "dt": "Property",
+  "fieldname": "fd_max_discount_percent",
+  "fieldtype": "Percent",
+  "label": "Front desk max discount %",
+  "default": "10",
+  "insert_after": "sr_rate_policy_sb",
+  "description": "Largest discount below the system rate the front desk may agree alone. More needs an approver and a reason.",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Property-rate_approvers",
+  "dt": "Property",
+  "fieldname": "rate_approvers",
+  "fieldtype": "Small Text",
+  "label": "Rate approvers (one per line)",
+  "default": "MD Sir\nGM Sir",
+  "insert_after": "fd_max_discount_percent",
+  "description": "Names offered when a discount is above the front desk limit.",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-sr_rate_sb",
+  "dt": "Reservation",
+  "fieldname": "sr_rate_sb",
+  "fieldtype": "Section Break",
+  "label": "Agreed rate (SR)",
+  "insert_after": "agreed_rate",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-sr_system_rate",
+  "dt": "Reservation",
+  "fieldname": "sr_system_rate",
+  "fieldtype": "Currency",
+  "label": "System rate (per night, before tax)",
+  "read_only": 1,
+  "insert_after": "sr_rate_sb",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-sr_rate_tax_mode",
+  "dt": "Reservation",
+  "fieldname": "sr_rate_tax_mode",
+  "fieldtype": "Select",
+  "label": "Agreed rate tax mode",
+  "options": "\nIncluded\nExcluded",
+  "read_only": 1,
+  "insert_after": "sr_system_rate",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-sr_agreed_rate_typed",
+  "dt": "Reservation",
+  "fieldname": "sr_agreed_rate_typed",
+  "fieldtype": "Currency",
+  "label": "Agreed rate as typed",
+  "read_only": 1,
+  "insert_after": "sr_rate_tax_mode",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-rate_approved_by",
+  "dt": "Reservation",
+  "fieldname": "rate_approved_by",
+  "fieldtype": "Data",
+  "label": "Rate approved by",
+  "read_only": 1,
+  "insert_after": "sr_agreed_rate_typed",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-rate_discount_reason",
+  "dt": "Reservation",
+  "fieldname": "rate_discount_reason",
+  "fieldtype": "Small Text",
+  "label": "Reason for discount",
+  "read_only": 1,
+  "insert_after": "rate_approved_by",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-gst_number",
+  "dt": "Reservation",
+  "fieldname": "gst_number",
+  "fieldtype": "Data",
+  "label": "GST number",
+  "insert_after": "company",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Corporate Account-sr_address_sb",
+  "dt": "Corporate Account",
+  "fieldname": "sr_address_sb",
+  "fieldtype": "Section Break",
+  "label": "Address and GST",
+  "insert_after": "contact_email",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Corporate Account-address_line",
+  "dt": "Corporate Account",
+  "fieldname": "address_line",
+  "fieldtype": "Small Text",
+  "label": "Address",
+  "insert_after": "sr_address_sb",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Corporate Account-city",
+  "dt": "Corporate Account",
+  "fieldname": "city",
+  "fieldtype": "Data",
+  "label": "City",
+  "insert_after": "address_line",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Corporate Account-state",
+  "dt": "Corporate Account",
+  "fieldname": "state",
+  "fieldtype": "Data",
+  "label": "State",
+  "insert_after": "city",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Corporate Account-pincode",
+  "dt": "Corporate Account",
+  "fieldname": "pincode",
+  "fieldtype": "Data",
+  "label": "PIN code",
+  "insert_after": "state",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Corporate Account-pan_number",
+  "dt": "Corporate Account",
+  "fieldname": "pan_number",
+  "fieldtype": "Data",
+  "label": "PAN number",
+  "insert_after": "pincode",
+  "module": "SR Customisation",
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Corporate Account-gst_status",
+  "dt": "Corporate Account",
+  "fieldname": "gst_status",
+  "fieldtype": "Data",
+  "label": "GST status",
+  "insert_after": "pan_number",
+  "module": "SR Customisation",
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Corporate Account-gst_registered_on",
+  "dt": "Corporate Account",
+  "fieldname": "gst_registered_on",
+  "fieldtype": "Date",
+  "label": "GST registered on",
+  "insert_after": "gst_status",
+  "module": "SR Customisation",
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-internal_remarks",
+  "dt": "Reservation",
+  "fieldname": "internal_remarks",
+  "fieldtype": "Small Text",
+  "label": "Internal remarks",
+  "insert_after": "booking_type",
+  "module": "SR Customisation",
+  "description": "Staff only. Never shown to the guest."
+ }
+]
