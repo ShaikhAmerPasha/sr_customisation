@@ -1,0 +1,598 @@
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -2,7 +2,6 @@
+ import { Link, useNavigate } from "react-router-dom"
+ import { useRealtime } from "../lib/realtime"
+ import {
+-  BedDouble,
+   CalendarDays,
+   CreditCard,
+   Fingerprint,
+@@ -73,8 +72,8 @@
+ }) {
+   useUILanguage()
+   return (
+-    <div className="rounded-xl border border-zinc-200 bg-white p-4">
+-      <div className="mb-3 flex items-center justify-between">
++    <div className="rounded-xl border border-zinc-200 bg-white p-3">
++      <div className="mb-1.5 flex items-center justify-between">
+         <div className="flex items-center gap-2 text-sm font-semibold text-zinc-700">
+           <span className="text-zinc-400">{props.icon}</span>
+           {translate(props.title)}
+@@ -90,8 +89,8 @@
+   useUILanguage()
+   return (
+     <div>
+-      <dt className="text-xs text-zinc-400">{translate(props.label)}</dt>
+-      <dd className="mt-0.5 text-sm text-zinc-800">{props.value || "-"}</dd>
++      <dt className="text-[11px] leading-tight text-zinc-400">{translate(props.label)}</dt>
++      <dd className="text-sm text-zinc-800">{props.value || "-"}</dd>
+     </div>
+   )
+ }
+@@ -144,10 +143,12 @@
+         ) : undefined
+       }
+     >
+-      <dl className="mb-3 grid grid-cols-2 gap-3">
+-        <Field label={translate("Pre-check-in")} value={d.precheckin_status} />
+-        <Field label={translate("ID captured by")} value={d.id_document_source} />
+-      </dl>
++      {(d.precheckin_status && d.precheckin_status !== "Not Started") || d.id_document_source ? (
++        <dl className="mb-2 grid grid-cols-2 gap-2">
++          <Field label={translate("Pre-check-in")} value={d.precheckin_status} />
++          <Field label={translate("ID captured by")} value={d.id_document_source} />
++        </dl>
++      ) : null}
+ 
+       {img ? (
+         <img src={img} alt={translate("Guest ID document")}
+@@ -158,10 +159,6 @@
+         <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-500">{translate("ID document discarded at checkout, per this property's retention policy.")}</p>
+       ) : open ? (
+         <div className="space-y-2">
+-          {/* A warning, never a gate. The guest is standing here with a
+-              physical card; check-in works with or without this. */}
+-          <div className="flex items-start gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+-            <TriangleAlert className="mt-px size-3.5 shrink-0" />{translate("No ID document on file - capture it at the counter.")}</div>
+           <IdDocumentField
+             method="kamra.api.upload_id_document"
+             params={{ reservation: d.name }}
+@@ -315,7 +312,7 @@
+   const money = d.money
+ 
+   return (
+-    <div className="space-y-4">
++    <div className="space-y-2.5">
+             <LinkedRecords doctype="Reservation" name={String(row.name)} />
+       {/* status + provenance */}
+       <div className="flex flex-wrap items-center gap-2">
+@@ -340,6 +337,83 @@
+         {d.guest?.blacklisted === 1 && <Badge tone="rose">{translate("Blacklisted")}</Badge>}
+       </div>
+ 
++      {/* primary actions */}
++      <div className="flex flex-wrap items-center gap-2">
++        {d.status === "Waitlist" && (
++          <Button
++            disabled={busy}
++            onClick={() =>
++              act(async () => {
++                await promoteWaitlist(name)
++              })
++            }
++          >
++            <LogIn className="size-4" />{translate(" Promote to a room")}</Button>
++        )}
++        {/* Adjacent to the button, never wired into it: can_check_in stays
++            `status === "Confirmed" && room`. A stale or missing upload must
++            not turn a real guest away at the counter. */}
++        {d.actions.can_check_in && d.warnings.id_document_missing && (
++          <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800">
++            <TriangleAlert className="size-3.5" />{translate(" No ID document on file")}</span>
++        )}
++        {d.actions.can_check_in && (
++          <Button disabled={busy} onClick={() => setCheckingIn(true)}>
++            <LogIn className="size-4" />{translate(" Check in")}</Button>
++        )}
++        {d.group && d.group.to_check_in > 1 && (
++          <Button variant="outline" disabled={busy} onClick={() => checkInGroup(d.group!)}>
++            <LogIn className="size-4" />
++            {translate("Check in whole group ({v0})", { v0: String(d.group.to_check_in) })}
++          </Button>
++        )}
++        {groupNotice && (
++          <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800">
++            {d.group?.group_name}: {groupNotice}
++          </span>
++        )}
++        {d.status === "Checked In" && (d.checkin_backfill?.length ?? 0) > 0 && (
++          <Button variant="outline" disabled={busy} onClick={() => setCheckingIn(true)}>
++            <TriangleAlert className="size-4 text-amber-600" />
++            Finish check-in ({d.checkin_backfill.length})
++          </Button>
++        )}
++        {d.actions.can_no_show && (
++          <Button variant="outline" className="text-rose-700" disabled={busy} onClick={() => setMarkingNoShow(true)}>
++            <UserX className="size-4" />{translate("Mark no-show")}</Button>
++        )}
++        {d.actions.can_check_out && d.security_deposit?.blocks_checkout && (
++          <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800">
++            <ShieldCheck className="size-3.5" />{translate(" Security deposit still held - withhold or refund it")}</span>
++        )}
++        {d.actions.can_check_out && (
++          <Button disabled={busy} onClick={() => setCheckingOut(true)}>
++            <LogOut className="size-4" />{translate(" Check out")}</Button>
++        )}
++        {d.actions.can_reinstate && (
++          <ReinstatePanel reservation={name} onDone={(w) => { setReinstated(w); refresh(); reload() }} />
++        )}
++        {d.actions.can_reverse_check_in && (
++          <ReverseCheckInPanel reservation={name} onDone={(k) => { setReverseKeys(k); refresh(); reload() }} />
++        )}
++        {reverseKeys && (
++          <div className="w-full rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
++            <p>{translate(reverseKeys)}</p>
++          </div>
++        )}
++        {reinstated.length > 0 && (
++          <div className="w-full space-y-1 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
++            {reinstated.map((w) => <p key={w}>{w}</p>)}
++          </div>
++        )}
++        <Link
++          to={`/grc/${encodeURIComponent(name)}`}
++          onClick={onClose}
++          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm font-medium text-zinc-600 hover:border-brand-600 hover:text-brand-700"
++        >
++          <FileText className="size-4" />{translate(" Registration card")}</Link>
++      </div>
++
+       {error && (
+         <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+           {translate(error)}
+@@ -347,6 +421,7 @@
+       )}
+ 
+       {/* money - the question everyone asks first */}
++      <div className={"grid gap-2.5 " + (d.deposit && (d.deposit.can_take || d.deposit.paid > 0) ? "md:grid-cols-2" : "")}>
+       <Card
+         icon={<CreditCard className="size-4" />}
+         title={translate("Billing")}
+@@ -360,24 +435,24 @@
+           ) : undefined
+         }
+       >
+-        <div className="grid grid-cols-3 gap-3">
++        <div className="grid grid-cols-3 gap-2">
+           <div>
+-            <div className="text-xs text-zinc-400">{translate("Total")}</div>
+-            <div className="text-lg font-semibold text-zinc-900">
++            <div className="text-[11px] text-zinc-400">{translate("Total")}</div>
++            <div className="text-base font-semibold text-zinc-900">
+               {inr(money.total)}
+             </div>
+           </div>
+           <div>
+-            <div className="text-xs text-zinc-400">{translate("Paid")}</div>
+-            <div className="text-lg font-semibold text-emerald-700">
++            <div className="text-[11px] text-zinc-400">{translate("Paid")}</div>
++            <div className="text-base font-semibold text-emerald-700">
+               {inr(money.paid)}
+             </div>
+           </div>
+           <div>
+-            <div className="text-xs text-zinc-400">{translate("Balance due")}</div>
++            <div className="text-[11px] text-zinc-400">{translate("Balance due")}</div>
+             <div
+               className={
+-                "text-lg font-semibold " +
++                "text-base font-semibold " +
+                 (money.due > 0 ? "text-rose-600" : "text-zinc-400")
+               }
+             >
+@@ -388,17 +463,6 @@
+         {Number(money.refund_due ?? 0) > 0 && (
+           <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{translate("Refund due: ")}<span className="font-semibold">{inr(money.refund_due ?? 0)}</span>{" "}{translate("- the advance taken at booking, with no folio or fee against it.")}</div>
+         )}
+-        <p className="mt-2 text-xs text-zinc-400">
+-          {money.source === "folio"
+-            ? translate("Live from the guest folio.")
+-            : money.source === "none"
+-              ? translate("The booking ended without a stay - nothing is owed.")
+-              : money.has_folio
+-                ? translate("Booking total; advances sit on the guest folio and count at check-in.")
+-                : money.paid > 0
+-                  ? translate("Advance taken at booking; the rest is due at check-in.")
+-                  : translate("No payment yet - take an advance below to secure the booking.")}
+-        </p>
+       </Card>
+ 
+       {d.deposit && (d.deposit.can_take || d.deposit.paid > 0) && (
+@@ -409,6 +473,7 @@
+           onChanged={() => refresh()}
+         />
+       )}
++      </div>
+ 
+       {!SR_ADVANCE_ONLY && d.security_deposit && (
+         <SecurityDepositPanel
+@@ -422,12 +487,26 @@
+         />
+       )}
+ 
+-      <div className="grid gap-4 sm:grid-cols-2">
++      <div className="grid gap-2.5 md:grid-cols-2">
+         {/* stay + dates (editable) */}
+-        <Card icon={<CalendarDays className="size-4" />} title={translate("Stay")}>
+-          <div className="grid grid-cols-2 gap-3">
++        <Card
++          icon={<CalendarDays className="size-4" />}
++          title={translate("Stay")}
++          action={
++            d.status === "Confirmed" || d.status === "Checked In" ? (
++              <button
++                type="button"
++                onClick={() => setChangingRoom(true)}
++                className="text-xs font-medium text-brand-700 hover:underline"
++              >
++                {d.room ? translate("Change room") : translate("Assign room")}
++              </button>
++            ) : undefined
++          }
++        >
++          <div className="grid grid-cols-2 gap-2">
+             <label className="block">
+-              <span className="text-xs text-zinc-400">{translate("Check-in")}</span>
++              <span className="text-[11px] text-zinc-400">{translate("Check-in")}</span>
+               <input
+                 type="date"
+                 value={ci}
+@@ -440,17 +519,17 @@
+                 }
+                 disabled={!d.actions.can_amend}
+                 onChange={(e) => setCi(e.target.value)}
+-                className="mt-0.5 w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm disabled:bg-zinc-50 disabled:text-zinc-400"
++                className="w-full rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm disabled:bg-zinc-50 disabled:text-zinc-400"
+               />
+             </label>
+             <label className="block">
+-              <span className="text-xs text-zinc-400">{translate("Check-out")}</span>
++              <span className="text-[11px] text-zinc-400">{translate("Check-out")}</span>
+               <input
+                 type="date"
+                 value={co}
+                 disabled={!d.actions.can_amend}
+                 onChange={(e) => setCo(e.target.value)}
+-                className="mt-0.5 w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm disabled:bg-zinc-50 disabled:text-zinc-400"
++                className="w-full rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm disabled:bg-zinc-50 disabled:text-zinc-400"
+               />
+             </label>
+           </div>
+@@ -474,7 +553,7 @@
+             </Button>
+           )}
+           {d.status === "Confirmed" && (
+-            <label className="mt-3 flex items-start gap-2 text-sm text-zinc-700">
++            <label className="mt-2 flex items-start gap-2 text-sm text-zinc-700" title={translate("The night audit holds this arrival as Due In instead of marking a no-show; the next audit decides.")}>
+               <input
+                 type="checkbox"
+                 className="mt-0.5"
+@@ -482,11 +561,14 @@
+                 disabled={busy}
+                 onChange={(e) => act(() => setLateArrival(name, e.target.checked))}
+               />
+-              <span>{translate("Late arrival")}<span className="block text-xs text-zinc-400">{translate("The night audit holds this arrival as Due In instead of marking a no-show; the next audit decides.")}</span>
++              <span>{translate("Late arrival")}
+               </span>
+             </label>
+           )}
+-          <dl className="mt-3 grid grid-cols-2 gap-3">
++          <dl className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1.5 sm:grid-cols-3">
++            <Field label={translate("Room type")} value={d.room_type_name ?? d.room_type} />
++            <Field label={translate("Room")} value={d.room_number ?? d.room ?? "Unassigned"} />
++            {d.meal_plan && <Field label={translate("Meal plan")} value={d.meal_plan_name || d.meal_plan} />}
+             <Field label={translate("Nights")} value={d.nights} />
+             <Field
+               label={translate("Guests")}
+@@ -511,6 +593,9 @@
+               <Field label={translate("Pre-check-in")} value={d.precheckin_status} />
+             )}
+           </dl>
++          {!d.room && d.status === "Confirmed" && (
++            <p className="mt-1 text-xs text-amber-600">{translate("No room assigned yet - use Assign room above before check-in.")}</p>
++          )}
+           <StayRates reservation={name} onSaved={() => { refresh(); reload() }} />
+           {d.booked_check_out_date && (
+             <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+@@ -536,34 +621,7 @@
+           )}
+         </Card>
+ 
+-        <IdentityCard d={d} reload={refresh} />
+-
+-        {/* room */}
+-        <Card
+-          icon={<BedDouble className="size-4" />}
+-          title={translate("Room")}
+-          action={
+-            d.status === "Confirmed" || d.status === "Checked In" ? (
+-              <button
+-                type="button"
+-                onClick={() => setChangingRoom(true)}
+-                className="text-xs font-medium text-brand-700 hover:underline"
+-              >
+-                {d.room ? translate("Change room") : translate("Assign room")}
+-              </button>
+-            ) : undefined
+-          }
+-        >
+-          <dl className="grid grid-cols-2 gap-3">
+-            <Field label={translate("Room type")} value={d.room_type_name ?? d.room_type} />
+-            <Field label={translate("Room")} value={d.room_number ?? d.room ?? "Unassigned"} />
+-            {d.meal_plan && <Field label={translate("Meal plan")} value={d.meal_plan_name || d.meal_plan} />}
+-            {d.rate_plan && <Field label={translate("Rate plan")} value={d.rate_plan} />}
+-          </dl>
+-          {!d.room && d.status === "Confirmed" && (
+-            <p className="mt-2 text-xs text-amber-600">{translate("No room assigned yet - use Assign room above before check-in.")}</p>
+-          )}
+-        </Card>
++        <div className="space-y-2.5">
+ 
+         {/* guest - connected to the journey */}
+         <Card
+@@ -591,7 +649,7 @@
+           }
+         >
+           {d.guest ? (
+-            <dl className="grid grid-cols-2 gap-3">
++            <dl className="grid grid-cols-2 gap-x-2 gap-y-1.5">
+               <Field label={translate("Name")} value={d.guest.full_name} />
+               <Field label={translate("Phone")} value={d.guest.phone} />
+               {d.guest.email && <Field label={translate("Email")} value={d.guest.email} />}
+@@ -605,42 +663,23 @@
+                     : "First stay"
+                 }
+               />
++              {d.booker && <Field label={translate("Booker")} value={`${d.booker.name}${d.booker.phone ? ` · ${d.booker.phone}` : ""}`} />}
++              {d.company && <Field label={translate("Company")} value={d.company} />}
++              {d.travel_agent && <Field label={translate("Travel agent")} value={d.travel_agent} />}
+             </dl>
+           ) : (
+             <p className="text-sm text-zinc-400">{translate("No linked guest profile.")}</p>
+           )}
+         </Card>
+ 
+-        {/* booker / company, when someone booked on the guest's behalf */}
+-        {(d.booker || d.company || d.travel_agent) && (
+-          <Card icon={<User className="size-4" />} title={translate("Booked by")}>
+-            <dl className="grid grid-cols-2 gap-3">
+-              {d.booker && (
+-                <>
+-                  <Field label={translate("Booker")} value={d.booker.name} />
+-                  <Field label={translate("Phone")} value={d.booker.phone} />
+-                  {d.booker.relation && (
+-                    <Field label={translate("Relation")} value={d.booker.relation} />
+-                  )}
+-                  {d.booker.contact_preference && (
+-                    <Field
+-                      label={translate("Send updates to")}
+-                      value={d.booker.contact_preference}
+-                    />
+-                  )}
+-                </>
+-              )}
+-              {d.company && <Field label={translate("Company")} value={d.company} />}
+-              {d.travel_agent && (
+-                <Field label={translate("Travel agent")} value={d.travel_agent} />
+-              )}
+-            </dl>
+-          </Card>
+-        )}
++        <IdentityCard d={d} reload={refresh} />
++        </div>
+       </div>
+ 
+       {/* agreed rate, discount approval, GST and internal remarks (sr_customisation) */}
++      <div className="grid items-start gap-2.5 md:grid-cols-2">
+       <SrBookingNotes reservation={name} />
++      <div className="space-y-2.5">
+ 
+       {/* special requests - editable */}
+       <Card icon={<FileText className="size-4" />} title={translate("Special requests")}>
+@@ -651,7 +690,7 @@
+             setReqDirty(true)
+           }}
+           placeholder={translate("Late check-in, high floor, allergies…")}
+-          className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
++          className="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
+           rows={2}
+         />
+         {reqDirty && (
+@@ -675,6 +714,8 @@
+         reservation={name}
+         canAdd={!["Cancelled", "Checked Out", "No Show"].includes(d.status)}
+       />
++      </div>
++      </div>
+ 
+       {/* cancellation record, if any */}
+       {d.cancellation && (
+@@ -721,83 +762,6 @@
+         </div>
+       )}
+ 
+-      {/* primary actions */}
+-      <div className="flex flex-wrap items-center gap-2 border-t border-zinc-200 pt-4">
+-        {d.status === "Waitlist" && (
+-          <Button
+-            disabled={busy}
+-            onClick={() =>
+-              act(async () => {
+-                await promoteWaitlist(name)
+-              })
+-            }
+-          >
+-            <LogIn className="size-4" />{translate(" Promote to a room")}</Button>
+-        )}
+-        {/* Adjacent to the button, never wired into it: can_check_in stays
+-            `status === "Confirmed" && room`. A stale or missing upload must
+-            not turn a real guest away at the counter. */}
+-        {d.actions.can_check_in && d.warnings.id_document_missing && (
+-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800">
+-            <TriangleAlert className="size-3.5" />{translate(" No ID document on file")}</span>
+-        )}
+-        {d.actions.can_check_in && (
+-          <Button disabled={busy} onClick={() => setCheckingIn(true)}>
+-            <LogIn className="size-4" />{translate(" Check in")}</Button>
+-        )}
+-        {d.group && d.group.to_check_in > 1 && (
+-          <Button variant="outline" disabled={busy} onClick={() => checkInGroup(d.group!)}>
+-            <LogIn className="size-4" />
+-            {translate("Check in whole group ({v0})", { v0: String(d.group.to_check_in) })}
+-          </Button>
+-        )}
+-        {groupNotice && (
+-          <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800">
+-            {d.group?.group_name}: {groupNotice}
+-          </span>
+-        )}
+-        {d.status === "Checked In" && (d.checkin_backfill?.length ?? 0) > 0 && (
+-          <Button variant="outline" disabled={busy} onClick={() => setCheckingIn(true)}>
+-            <TriangleAlert className="size-4 text-amber-600" />
+-            Finish check-in ({d.checkin_backfill.length})
+-          </Button>
+-        )}
+-        {d.actions.can_no_show && (
+-          <Button variant="outline" className="text-rose-700" disabled={busy} onClick={() => setMarkingNoShow(true)}>
+-            <UserX className="size-4" />{translate("Mark no-show")}</Button>
+-        )}
+-        {d.actions.can_check_out && d.security_deposit?.blocks_checkout && (
+-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800">
+-            <ShieldCheck className="size-3.5" />{translate(" Security deposit still held - withhold or refund it")}</span>
+-        )}
+-        {d.actions.can_check_out && (
+-          <Button disabled={busy} onClick={() => setCheckingOut(true)}>
+-            <LogOut className="size-4" />{translate(" Check out")}</Button>
+-        )}
+-        {d.actions.can_reinstate && (
+-          <ReinstatePanel reservation={name} onDone={(w) => { setReinstated(w); refresh(); reload() }} />
+-        )}
+-        {d.actions.can_reverse_check_in && (
+-          <ReverseCheckInPanel reservation={name} onDone={(k) => { setReverseKeys(k); refresh(); reload() }} />
+-        )}
+-        {reverseKeys && (
+-          <div className="w-full rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+-            <p>{translate(reverseKeys)}</p>
+-          </div>
+-        )}
+-        {reinstated.length > 0 && (
+-          <div className="w-full space-y-1 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+-            {reinstated.map((w) => <p key={w}>{w}</p>)}
+-          </div>
+-        )}
+-        <Link
+-          to={`/grc/${encodeURIComponent(name)}`}
+-          onClick={onClose}
+-          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm font-medium text-zinc-600 hover:border-brand-600 hover:text-brand-700"
+-        >
+-          <FileText className="size-4" />{translate(" Registration card")}</Link>
+-      </div>
+-
+       {/* cancel flow (self-guards to Confirmed) */}
+       {d.actions.can_cancel && (
+         <CancelPanel
+--- a/frontend/src/components/DepositPanel.tsx
++++ b/frontend/src/components/DepositPanel.tsx
+@@ -132,7 +132,7 @@
+   const secured = deposit.expected > 0 && deposit.due <= 0
+ 
+   return (
+-    <div className="rounded-xl border border-zinc-200 bg-white p-4">
++    <div className="rounded-xl border border-zinc-200 bg-white p-3">
+       <div className="flex flex-wrap items-baseline justify-between gap-2">
+         <h3 className="text-sm font-semibold text-zinc-800">{t("Advance")}</h3>
+         <span
+@@ -152,8 +152,8 @@
+               : t("Not paid")}
+         </span>
+       </div>
+-      <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
+-        <div>
++      <dl className="mt-1 grid grid-cols-3 gap-2 text-sm">
++        <div hidden={!(deposit.expected > 0)}>
+           <dt className="text-xs text-zinc-400">
+             {deposit.pct > 0 ? t("Expected ({pct}%)", { pct: deposit.pct }) : t("Expected")}
+           </dt>
+@@ -177,9 +177,6 @@
+           </dd>
+         </div>
+       </dl>
+-      <p className="mt-2 text-xs text-zinc-400">
+-        {t("Carried to the guest folio - at check-in it counts against the bill.")}
+-      </p>
+ 
+       {deposit.link_url && !link && (
+         <p className="mt-2 flex items-center gap-1.5 truncate text-xs text-zinc-500">
+@@ -193,7 +190,7 @@
+       )}
+ 
+       {deposit.can_take && !mode && (
+-        <div className="mt-3 flex flex-wrap gap-2">
++        <div className="mt-2 flex flex-wrap gap-2">
+           <Button variant="outline" onClick={() => open("record")}>
+             {t("Record payment")}
+           </Button>
+--- a/frontend/src/components/SrBookingNotes.tsx
++++ b/frontend/src/components/SrBookingNotes.tsx
+@@ -22,8 +22,8 @@
+ function Item(props: { label: string; value: React.ReactNode }) {
+   return (
+     <div>
+-      <dt className="text-xs text-zinc-400">{translate(props.label)}</dt>
+-      <dd className="mt-0.5 text-sm text-zinc-800">{props.value || "-"}</dd>
++      <dt className="text-[11px] leading-tight text-zinc-400">{translate(props.label)}</dt>
++      <dd className="text-sm text-zinc-800">{props.value || "-"}</dd>
+     </div>
+   )
+ }
+@@ -65,14 +65,14 @@
+   }
+ 
+   return (
+-    <div className="rounded-xl border border-zinc-200 bg-white p-4">
+-      <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-700">
++    <div className="rounded-xl border border-zinc-200 bg-white p-3">
++      <div className="mb-1.5 flex items-center gap-2 text-sm font-semibold text-zinc-700">
+         <span className="text-zinc-400">
+           <ReceiptText className="size-4" />
+         </span>
+         {translate("Rate and notes")}
+       </div>
+-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
++      <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+         {hasRate && (
+           <>
+             <Item
+@@ -113,18 +113,18 @@
+         <Item label="GST number" value={x.gst_number} />
+         <Item label="PAN number" value={x.pan_number} />
+       </dl>
+-      <label className="mt-3 block">
++      <label className="mt-2 block">
+         <span className="text-xs text-zinc-400">{translate("Internal remarks")}</span>
+         <textarea
+           value={remarks}
+-          rows={2}
++          rows={1}
+           maxLength={2000}
+           placeholder={translate("Staff only - the guest never sees this")}
+           onChange={(e) => {
+             setRemarks(e.target.value)
+             setDirty(true)
+           }}
+-          className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
++          className="mt-0.5 w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
+         />
+       </label>
+       {dirty && (
