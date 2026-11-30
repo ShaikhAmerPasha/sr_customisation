@@ -92,6 +92,10 @@ def _html(d: dict) -> str:
 	right = [("Room", f"{room_no} · {_code(stay.get('room_type'))}"),
 	         ("Pax / plan", f"{stay.get('pax') or ''} · {_code(stay.get('meal_plan'))}"),
 	         ("Nationality", guest.get("nationality") or "")]
+	right_rows = "".join(
+		'<tr><td class=mut style="width:90px;padding:2px 0">' + k + '</td><td style="padding:2px 0"><b>' + h(str(v)) + "</b></td></tr>"
+		for k, v in right)
+	pay_block = ('<h3 style="margin-top:12px">Payments</h3><table class=lines>' + "".join(pays) + "</table>") if pays else ""
 	return f"""<html><head><meta charset="utf-8"><style>
 @page{{margin:12mm}}
 body{{font-family:Helvetica,Arial,sans-serif;font-size:13px;color:#18181b;margin:0}}
@@ -115,7 +119,7 @@ h3{{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:#71717a;m
 <tr><td class=mut style="width:70px;padding:2px 0">Guest</td><td style="padding:2px 0"><b>{h(name)}</b></td></tr>
 <tr><td class=mut style="padding:2px 0">Stay</td><td style="padding:2px 0">{h(str(stay.get('check_in') or ''))} → {h(str(stay.get('check_out') or ''))} · {stay.get('nights') or ''} night(s)</td></tr>
 <tr><td class=mut style="padding:2px 0">In / out</td><td style="padding:2px 0">{h(arr)} → {h(dep)}</td></tr></table></td>
-<td style="padding:0"><table>{''.join(f'<tr><td class=mut style="width:90px;padding:2px 0">{a}</td><td style="padding:2px 0"><b>{h(str(b))}</b></td></tr>' for a, b in right)}</table></td></tr></table>
+<td style="padding:0"><table>{right_rows}</table></td></tr></table>
 <table class=lines style="margin-top:14px"><tr><th>Date</th><th>Item</th><th>{h(doc.get('service_code_label') or 'SAC')}</th><th class=r>Amount ₹</th><th class=r>{h(tax_label)} %</th>
 {('<th class=r>CGST ₹</th><th class=r>SGST ₹</th>') if split else ('<th class=r>' + h(tax_label) + ' ₹</th>')}<th class=r>Total ₹</th></tr>
 {''.join(rows)}</table>
@@ -126,7 +130,7 @@ h3{{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:#71717a;m
 <div style="font-size:17px;font-weight:bold;margin-top:3px">Grand total: ₹{_m(total)}</div>
 <div class=mut style="font-style:italic;font-size:11px">{h(doc.get('amount_in_words') or '')}</div>
 <div class=mut style="margin-top:3px">Paid: ₹{_m(paid)} · Balance: <b style="color:#15803d">₹{_m(total - paid)}</b></div></td></tr></table>
-{('<h3 style="margin-top:12px">Payments</h3><table class=lines>' + ''.join(pays) + '</table>') if pays else ''}
+{pay_block}
 <table style="margin-top:28px;border-top:1px solid #e4e4e7"><tr><td class=mut style="font-size:11px">{h(doc.get('footer') or '')} {h(p.get('tax_note') or '')}</td>
 <td class="r mut" style="font-size:11px">For {h(p.get('legal_name') or '')}<br>Authorised signatory</td></tr></table>
 </body></html>"""
