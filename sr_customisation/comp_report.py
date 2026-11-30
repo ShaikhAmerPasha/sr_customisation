@@ -9,7 +9,7 @@ Only Finance, Hotel Admin, the F&B and Revenue managers and administrators may r
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate, today
+from frappe.utils import cint, flt, getdate, today
 
 ROLES = {"Finance", "Hotel Admin", "F&B Manager", "Revenue Manager", "System Manager", "Administrator"}
 
@@ -67,11 +67,11 @@ def report(property: str, from_date: str | None = None, to_date: str | None = No
 	for l in frappe.get_all(
 			"Laundry Order", filters={"property": property, "complimentary": 1,
 			                          "creation": ["between", [f"{from_date} 00:00:00", f"{to_date} 23:59:59"]]},
-			fields=["name", "total", "creation", "reservation", "room"]):
+			fields=["name", "total", "creation", "reservation", "room", "sr_comp_by", "sr_comp_reason"]):
 		who = frappe.db.get_value("Reservation", l.reservation, "guest_name") if l.reservation else None
 		rows.append({"date": str(l.creation)[:10], "department": "Laundry", "ref": l.name, "guest": who,
 		             "room": frappe.db.get_value("Room", l.room, "room_number") if l.room else None,
-		             "detail": "", "value": flt(l.total), "approved_by": None, "reason": None})
+		             "detail": "", "value": flt(l.total), "approved_by": l.sr_comp_by, "reason": l.sr_comp_reason})
 	rows.sort(key=lambda r: (r["date"], r["department"]))
 	by_dept, by_who = {}, {}
 	for r in rows:
@@ -80,3 +80,32 @@ def report(property: str, from_date: str | None = None, to_date: str | None = No
 		by_who[k] = round(by_who.get(k, 0) + r["value"], 2)
 	return {"from_date": from_date, "to_date": to_date, "rows": rows, "by_department": by_dept, "by_approver": by_who,
 	        "total": round(sum(r["value"] for r in rows), 2)}
+
+
+@frappe.whitelist()
+def approvers(property: str):
+	"""The people who may approve a complimentary (the property's rate approvers: MD Sir, GM Sir)."""
+	from sr_customisation.rates import _approvers
+	return _approvers(property)
+
+
+@frappe.whitelist(methods=["POST"])
+def collect_laundry(**kw):
+	"""Free laundry for a guest needs an approver from the list and a reason; both are kept on the order."""
+	import kamra.laundry as kl
+	kw.pop("cmd", None)
+	order = kw.get("order")
+	comp = cint(kw.get("complimentary")) or (cint(frappe.db.get_value("Laundry Order", order, "complimentary")) if order else 0)
+	by = (kw.pop("sr_comp_by", None) or "").strip()
+	reason = (kw.pop("sr_comp_reason", None) or "").strip()[:140]
+	is_house = (kw.get("order_type") == "House")
+	if comp and not is_house:
+		prop = kw.get("property") or frappe.db.get_value("Laundry Order", order, "property")
+		if by not in approvers(prop):
+			frappe.throw(_("A complimentary needs an approver: {0}.").format(", ".join(approvers(prop))))
+		if not reason:
+			frappe.throw(_("Write the reason it is complimentary."))
+	res = kl.collect_laundry(**kw)
+	if comp and not is_house and isinstance(res, dict) and res.get("order"):
+		frappe.db.set_value("Laundry Order", res["order"], {"sr_comp_by": by, "sr_comp_reason": reason})
+	return res

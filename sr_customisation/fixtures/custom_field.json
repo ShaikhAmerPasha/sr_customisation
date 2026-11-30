@@ -358,5 +358,27 @@
   "label": "Complimentary value",
   "insert_after": "sr_comp_reason",
   "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Laundry Order",
+  "module": "SR Customisation",
+  "name": "Laundry Order-sr_comp_by",
+  "fieldname": "sr_comp_by",
+  "fieldtype": "Data",
+  "label": "Complimentary approved by",
+  "insert_after": "complimentary",
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Laundry Order",
+  "module": "SR Customisation",
+  "name": "Laundry Order-sr_comp_reason",
+  "fieldname": "sr_comp_reason",
+  "fieldtype": "Small Text",
+  "label": "Complimentary reason",
+  "insert_after": "sr_comp_by",
+  "read_only": 1
  }
 ]

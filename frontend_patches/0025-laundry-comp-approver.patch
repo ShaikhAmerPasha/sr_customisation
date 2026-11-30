@@ -1,0 +1,112 @@
+--- a/frontend/src/screens/Laundry.tsx
++++ b/frontend/src/screens/Laundry.tsx
+@@ -62,6 +62,13 @@
+   const { board, rates, error, busy, act, reload } = useLaundryBoard(property)
+   const [rooms, setRooms] = useState<Room[]>([])
+   const [tab, setTab] = useState<Tab>("board")
++  // SR: free laundry needs an approver and a reason
++  const [compApprovers, setCompApprovers] = useState<string[]>([])
++  useEffect(() => {
++    call<string[]>("sr_customisation.comp_report.approvers", { property })
++      .then((r) => setCompApprovers(r || []))
++      .catch(() => {})
++  }, [property])
+ 
+   useEffect(() => {
+     listResource("Room", {
+@@ -94,6 +101,8 @@
+     orderType: OrderType
+     houseLabel: string
+     comp: boolean
++    compBy: string
++    compReason: string
+   } | null>(null)
+   const [returning, setReturning] = useState<{
+     order: LaundryOrder
+@@ -143,6 +152,8 @@
+         counting.orderType,
+         counting.houseLabel || null,
+         counting.comp,
++        counting.compBy,
++        counting.compReason,
+       )
+       setCounting(null)
+     })
+@@ -252,6 +263,8 @@
+                   orderType: (o.order_type as OrderType) || "Guest",
+                   houseLabel: o.house_label || "",
+                   comp: !!o.complimentary,
++                  compBy: "",
++                  compReason: "",
+                 })
+               }
+             >
+@@ -390,6 +403,8 @@
+                   orderType: "Guest",
+                   houseLabel: "",
+                   comp: false,
++                  compBy: "",
++                  compReason: "",
+                 })
+               }
+             >
+@@ -535,6 +550,9 @@
+               disabled={
+                 busy ||
+                 countPieces === 0 ||
++                (counting.comp &&
++                  counting.orderType === "Guest" &&
++                  (!counting.compBy || !counting.compReason.trim())) ||
+                 (!counting.order &&
+                   (counting.orderType === "Guest"
+                     ? !counting.room
+@@ -574,6 +592,29 @@
+                       />
+                       {t("Complimentary (don't bill the guest)")}
+                     </label>
++                    {counting.comp && (
++                      <div className="grid grid-cols-2 gap-2">
++                        <select
++                          className={inputCls}
++                          value={counting.compBy}
++                          onChange={(e) => setCounting({ ...counting, compBy: e.target.value })}
++                        >
++                          <option value="">{t("Approved by")}</option>
++                          {compApprovers.map((n) => (
++                            <option key={n} value={n}>
++                              {n}
++                            </option>
++                          ))}
++                        </select>
++                        <input
++                          className={inputCls}
++                          maxLength={140}
++                          placeholder={t("Reason it is complimentary")}
++                          value={counting.compReason}
++                          onChange={(e) => setCounting({ ...counting, compReason: e.target.value })}
++                        />
++                      </div>
++                    )}
+                   </>
+                 ) : (
+                   <input
+--- a/frontend/src/screens/laundry/shared.tsx
++++ b/frontend/src/screens/laundry/shared.tsx
+@@ -112,6 +112,8 @@
+     orderType: OrderType = "Guest",
+     houseLabel: string | null = null,
+     complimentary = false,
++    compBy = "",
++    compReason = "",
+   ) =>
+     call("kamra.laundry.collect_laundry", {
+       property,
+@@ -122,6 +124,8 @@
+       order_type: orderType,
+       house_label: houseLabel || null,
+       complimentary: complimentary ? 1 : 0,
++      sr_comp_by: compBy || null,
++      sr_comp_reason: compReason || null,
+     }),
+ 
+   setStatus: (order: string, status: string) =>
