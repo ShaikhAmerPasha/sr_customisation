@@ -55,20 +55,41 @@ def fold(rows: list, money=("amount", "gst_amount", "total")) -> tuple[list, int
 def folio_invoice(folio: str):
 	data = kamra_api.folio_invoice(folio)
 	try:
-		if not meal_included((data.get("stay") or {}).get("reservation")):
-			return data
-		data["lines"], n_lines = fold(data["lines"])
-		charges = data["folio"].get("charges") or []
-		data["folio"]["charges"], _n = fold(charges)
+		from sr_customisation import pos_view
+
+		# restaurant bills: Food and Soft drinks & beverages, dishes on request
+		data["lines"] = pos_view.split_fb(data["lines"])
+		data["folio"]["charges"] = pos_view.split_fb(data["folio"].get("charges") or [])
+		n_lines = 0
+		if meal_included((data.get("stay") or {}).get("reservation")):
+			data["lines"], n_lines = fold(data["lines"])
+			data["folio"]["charges"], _n = fold(data["folio"]["charges"])
+		data["statement"] = kamra_api._folio_statement(data["lines"], data["payments"])
 		if n_lines:
-			data["statement"] = kamra_api._folio_statement(data["lines"], data["payments"])
 			heads = {h["head"]: h for h in data.get("summary_by_head", [])}
 			meal, room = heads.get("Meal Plan"), heads.get("Room")
 			if meal and room and meal["lines"] == n_lines:
 				for k in ("amount", "tax", "total"):
 					room[k] += meal[k]
 				data["summary_by_head"] = [h for h in data["summary_by_head"] if h is not meal]
-		data["sr_meal_included"] = True
+			data["sr_meal_included"] = True
 	except Exception:
-		frappe.log_error(title=f"Meal fold failed for {folio}")
+		frappe.log_error(title=f"Bill display change failed for {folio}")
 	return data
+
+
+@frappe.whitelist()
+def checkout_context(**kw):
+	"""Kamra's checkout data with restaurant bills shown as Food and Soft drinks & beverages."""
+	kw.pop("cmd", None)
+	ctx = kamra_api.checkout_context(**kw)
+	try:
+		from sr_customisation import pos_view
+
+		for g in ctx.get("groups", {}).values():
+			g["lines"] = pos_view.split_fb(g.get("lines") or [])
+		for f in ctx.get("folios", []):
+			f["charges"] = pos_view.split_fb(f.get("charges") or [])
+	except Exception:
+		frappe.log_error(title="Checkout bill display change failed")
+	return ctx

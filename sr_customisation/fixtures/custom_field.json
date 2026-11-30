@@ -302,5 +302,17 @@
   "default": "1",
   "insert_after": "sr_rate_policy_sb",
   "description": "After the night audit nothing from an earlier day can be cancelled, voided or posted. Corrections go on today's date."
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Property",
+  "module": "SR Customisation",
+  "name": "Property-sr_beverage_categories",
+  "fieldname": "sr_beverage_categories",
+  "fieldtype": "Small Text",
+  "label": "Beverage menu categories",
+  "default": "Beverages\nJuices\nTea\nCoffee\nMocktails\nSoft Drinks",
+  "insert_after": "sr_lock_closed_days",
+  "description": "One menu category per line. Restaurant bills show these dishes as Soft drinks & beverages; every other category is Food."
  }
 ]

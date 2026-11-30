@@ -18,12 +18,33 @@ def _m(n) -> str:
 	return f"{flt(n):,.2f}"
 
 
+def _summarise(lines: list) -> list:
+	"""The guest's invoice shows restaurant orders as one line per outlet, day and group (Food, Soft drinks &
+	beverages), not one per order. The dishes are not on the invoice."""
+	out, seen = [], {}
+	for ln in lines:
+		g = ln.get("sr_group")
+		if not g:
+			out.append(ln)
+			continue
+		outlet = ln.get("sr_outlet") or (ln.get("description") or "").split(" (")[0]
+		key = (str(ln.get("posting_date")), outlet, g, flt(ln.get("gst_rate")))
+		if key in seen:
+			for k in ("amount", "gst_amount", "total"):
+				seen[key][k] = round(flt(seen[key].get(k)) + flt(ln.get(k)), 2)
+			continue
+		row = dict(ln, description=f"{g} · {outlet}", charge_type=g)
+		seen[key] = row
+		out.append(row)
+	return out
+
+
 def _html(d: dict) -> str:
 	p, doc, stay, guest = d["property"], d["document"], d.get("stay") or {}, d.get("guest") or {}
 	bill_to = d.get("bill_to") or {}
 	tax_label = p.get("tax_label") or "GST"
 	rows = []
-	for ln in d["lines"]:
+	for ln in _summarise(d["lines"]):
 		rows.append(
 			f"<tr><td>{h(str(ln.get('stay_date') or ln.get('posting_date') or ''))}</td>"
 			f"<td>{h(ln.get('description') or ln.get('charge_type') or '')}</td>"

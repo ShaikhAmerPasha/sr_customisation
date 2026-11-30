@@ -299,6 +299,7 @@ override_whitelisted_methods = {
 	"kamra.api.tape_chart": "sr_customisation.tape.tape_chart",
 	# the bill shows no separate meal price when the agreed rate includes the meal
 	"kamra.api.folio_invoice": "sr_customisation.folio_view.folio_invoice",
+	"kamra.api.checkout_context": "sr_customisation.folio_view.checkout_context",
 	# a closed business day stays closed
 	"kamra.api.cancel_invoice": "sr_customisation.day_lock.cancel_invoice",
 	"kamra.api.void_folio_charge": "sr_customisation.day_lock.void_folio_charge",
