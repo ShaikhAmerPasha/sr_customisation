@@ -41,13 +41,17 @@ def report(property: str, from_date: str | None = None, to_date: str | None = No
 	cache: dict = {}
 	for o in frappe.get_all(
 			"POS Order",
-			filters={"property": property, "nc": 1, "status": ["!=", "Cancelled"],
-			         "business_date": ["between", [from_date, to_date]]},
-			fields=["name", "outlet", "order_total", "business_date", "nc_authorized_by", "nc_note", "reservation", "room",
+			filters={"property": property, "nc": 1, "status": ["!=", "Cancelled"]},
+			fields=["name", "outlet", "business_date", "creation", "nc_authorized_by", "nc_note", "reservation", "room",
 			        "guest", "table_no"]):
+		# an NC bill has its total set to zero, so the value is worked out from the dishes on it;
+		# the business date is only set when the bill closes, so an open NC bill uses the day it was taken
+		day = str(o.business_date or o.creation)[:10]
+		if not (str(from_date) <= day <= str(to_date)):
+			continue
 		info = pos_view._order_info(o.name, cache) or {}
-		total = flt(o.order_total)
 		food, bev = flt(info.get("food")), flt(info.get("bev"))
+		total = food + bev
 		parts = [("Food", total)] if not (food and bev) else [
 			("Food", round(total * food / (food + bev), 2)), ("Soft drinks & beverages", 0.0)]
 		if len(parts) == 2:
@@ -56,7 +60,7 @@ def report(property: str, from_date: str | None = None, to_date: str | None = No
 			parts = [("Soft drinks & beverages", total)]
 		who = frappe.db.get_value("Reservation", o.reservation, "guest_name") if o.reservation else None
 		for dept, val in parts:
-			rows.append({"date": str(o.business_date), "department": dept, "ref": o.name, "guest": who or o.guest,
+			rows.append({"date": day, "department": dept, "ref": o.name, "guest": who or o.guest,
 			             "room": frappe.db.get_value("Room", o.room, "room_number") if o.room else None,
 			             "detail": f"{info.get('outlet') or o.outlet}" + (f" · table {o.table_no}" if o.table_no else ""),
 			             "value": val, "approved_by": o.nc_authorized_by, "reason": o.nc_note})
