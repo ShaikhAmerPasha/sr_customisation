@@ -1,8 +1,7 @@
 """The bill as the guest sees it: no separate meal price when the agreed rate includes the meal.
 
-Kamra posts a room night and a meal-plan night as two lines. When the booking has an agreed rate that covers
-the meal, the guest was never charged for a meal on its own, so the bill shows one line: the room line with
-the meal added in, marked "meal included". The stored folio keeps both lines (so the books, the GST
+Kamra posts a room night and a meal-plan night as two lines. The guest was never charged for a meal on its
+own, so the bill shows one line: the room line with the meal added in, marked "meal included". The stored folio keeps both lines (so the books, the GST
 split and the night audit stay as Kamra makes them). Only lines of the same night and the same tax rate are
 folded, so a differently taxed meal is never hidden.
 """
@@ -18,8 +17,8 @@ MEAL_NOTE = " · meal included"
 def meal_included(reservation: str | None) -> bool:
 	if not reservation:
 		return False
-	r = frappe.db.get_value("Reservation", reservation, ["meal_plan", "sr_agreed_rate_typed"], as_dict=True)
-	return bool(r and r.meal_plan and flt(r.sr_agreed_rate_typed) > 0)
+	# the guest's bill never shows a meal price of its own: with any meal plan it is part of the room line
+	return bool(frappe.db.get_value("Reservation", reservation, "meal_plan"))
 
 
 def _day(row) -> str:

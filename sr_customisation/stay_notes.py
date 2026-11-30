@@ -26,7 +26,7 @@ def reservation_extras(reservation: str):
 	return {
 		"agreed_rate": typed or None,
 		"tax_mode": d.sr_rate_tax_mode or None,
-		"meal_included": bool(d.meal_plan) and typed > 0,
+		"meal_included": bool(d.meal_plan),
 		"system_rate": system or None,
 		"discount_pct": d.sr_discount_percent if typed > 0 else None,
 		"approved_by": d.rate_approved_by or None,
