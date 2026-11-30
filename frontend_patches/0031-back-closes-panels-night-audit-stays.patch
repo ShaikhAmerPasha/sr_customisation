@@ -33,15 +33,16 @@
    const btn = "rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-center text-xs font-medium text-zinc-800 hover:border-brand-600"
 --- a/frontend/src/screens/EndOfDayWizard.tsx
 +++ b/frontend/src/screens/EndOfDayWizard.tsx
-@@ -20,6 +20,7 @@
+@@ -20,6 +20,8 @@
  import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
  import { call } from "../lib/api"
  import CheckOutDialog from "../components/CheckOutDialog"
 +import ReservationDetail from "./ReservationDetail"
++import { Sheet } from "../components/ui/sheet"
  import CheckInDialog from "../components/CheckInDialog"
  import NoShowDialog from "../components/NoShowDialog"
  import {
-@@ -164,11 +165,13 @@
+@@ -164,11 +166,13 @@
    no_shows: "Repeated no-shows",
  }
  
@@ -57,7 +58,7 @@
    ) : (
      "-"
    )
-@@ -413,7 +416,6 @@
+@@ -413,7 +417,6 @@
  
  export default function EndOfDayWizard() {
    const { t } = useT()
@@ -65,7 +66,7 @@
    const { property: rawProperty = "" } = useParams()
    const property = decodeURIComponent(rawProperty)
    const [params, setParams] = useSearchParams()
-@@ -443,6 +445,11 @@
+@@ -443,6 +446,11 @@
  
    // check-out opens the guided check-out sheet (settle, credit, invoice)
    const [checkingOut, setCheckingOut] = useState<string | null>(null)
@@ -77,7 +78,7 @@
    const [checkingIn, setCheckingIn] = useState<string | null>(null)
    const [markingNoShow, setMarkingNoShow] = useState<string | null>(null)
  
-@@ -544,24 +551,8 @@
+@@ -544,24 +552,8 @@
            />
          )
        case "departures_due": {
@@ -102,7 +103,7 @@
              <StepTable
                cols={STAY_COLS}
                rows={items}
-@@ -569,12 +560,8 @@
+@@ -569,12 +561,8 @@
                actions={(r) =>
                  state.ran ? null : (
                    <div className="flex justify-end gap-1">
@@ -116,12 +117,14 @@
                        {t("Extend stay")}
                      </Button>
                    </div>
-@@ -822,6 +809,9 @@
+@@ -822,6 +810,11 @@
            }}
          />
        )}
 +      {viewing && (
-+        <ReservationDetail row={{ name: viewing }} reload={() => void load()} onClose={() => { setViewing(null); void load() }} />
++        <Sheet wide title={viewing} onClose={() => { setViewing(null); void load() }}>
++          <ReservationDetail row={{ name: viewing }} reload={() => void load()} onClose={() => { setViewing(null); void load() }} />
++        </Sheet>
 +      )}
        {checkingOut && (
          <CheckOutDialog
