@@ -30,6 +30,12 @@ STATES = {
 }
 
 
+def _cache():
+	"""Frappe v15 first offered `frappe.cache()`, later `frappe.cache`; v16 has only the object."""
+	c = frappe.cache
+	return c if hasattr(c, "get_value") else c()
+
+
 def checksum_char(first14: str) -> str:
 	"""Mod-36 check character of the first 14 characters."""
 	total = 0
@@ -77,7 +83,7 @@ def lookup(gstin: str):
 	if problem:
 		return {"ok": False, "error": problem}
 	cache_key = f"sr_gst_lookup:{g}"
-	hit = frappe.cache.get_value(cache_key)
+	hit = _cache().get_value(cache_key)
 	if hit:
 		return hit
 	key = frappe.conf.get("gstinapi_key")
@@ -113,7 +119,7 @@ def lookup(gstin: str):
 		"gst_registered_on": d.get("registration_date") or "",
 		"credit_allowed": 1 if (d.get("status") or "").lower() == "active" else 0,
 	}}
-	frappe.cache.set_value(cache_key, out, expires_in_sec=24 * 3600)
+	_cache().set_value(cache_key, out, expires_in_sec=24 * 3600)
 	return out
 
 

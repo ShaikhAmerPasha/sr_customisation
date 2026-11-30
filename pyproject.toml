@@ -4,11 +4,11 @@ authors = [
     { name = "ameer", email = "ameer@standardtouch.com"}
 ]
 description = "SR Customisation which contains changes of the SR Continential"
-requires-python = ">=3.14"
+requires-python = ">=3.10"
 readme = "README.md"
 dynamic = ["version"]
 dependencies = [
-    # "frappe~=16.0.0" # Installed and managed by bench.
+    # "frappe~=15.0.0" # Installed and managed by bench.
     "rapidocr-onnxruntime>=1.2.3",  # reads ID card photos on this server (id_reader.py)
 ]
 
@@ -16,9 +16,9 @@ dependencies = [
 requires = ["flit_core >=3.4,<4"]
 build-backend = "flit_core.buildapi"
 
-# Frappe Cloud reads this to pick a compatible Frappe version (same range as Kamra).
+# Frappe Cloud reads this to pick a compatible Frappe version. This branch is for Frappe v15.
 [tool.bench.frappe-dependencies]
-frappe = ">=16.0.0-dev,<17.0.0"
+frappe = ">=15.0.0,<16.0.0"
 
 # These dependencies are only installed when developer mode is enabled
 [tool.bench.dev-dependencies]
@@ -30,7 +30,7 @@ packages = []
 
 [tool.ruff]
 line-length = 110
-target-version = "py314"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = [
