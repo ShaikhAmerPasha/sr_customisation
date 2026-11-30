@@ -1,0 +1,199 @@
+--- a/frontend/src/components/CheckOutDialog.tsx
++++ b/frontend/src/components/CheckOutDialog.tsx
+@@ -15,6 +15,7 @@
+ import TillCard, { type TillState } from "./TillCard"
+ import ChangeCompany from "./ChangeCompany"
+ import SrOrderItems from "./SrOrderItems"
++import SrFullBill from "./SrFullBill"
+ import FolioDiscount from "./FolioDiscount"
+ import { CardNetworkPicker } from "./CardNetworkPicker"
+ import { cardArgs, cardProblem, isCard } from "../lib/cardNetwork"
+@@ -360,6 +361,7 @@
+   const [chargeDesc, setChargeDesc] = useState("")
+   const [chargeAmt, setChargeAmt] = useState("")
+   const [ticked, setTicked] = useState<Record<string, boolean>>({})
++  const [fullBill, setFullBill] = useState(false)
+   const shown = useRef(new Set<StepKey>())
+ 
+   const load = useCallback(async () => {
+@@ -760,6 +762,7 @@
+ 
+   // SR: the bill as one statement. Lines show without tax and CGST / SGST are added once, when that adds up.
+   const billLines = ctx ? GROUP_ORDER.filter((g) => ctx.groups[g]).flatMap((g) => ctx.groups[g].lines) : []
++  const billGroups = ctx ? GROUP_ORDER.filter((g) => ctx.groups[g]).map((g) => ({ name: g, lines: ctx.groups[g].lines })) : []
+   const taxTotal = billLines.reduce((s, l) => s + l.gst_amount, 0)
+   const exTax = Boolean(ctx && Math.abs(billLines.reduce((s, l) => s + l.amount, 0) + taxTotal - ctx.totals.charges) < 1)
+ 
+@@ -1245,17 +1248,27 @@
+                   <span>{t("Bill")}</span><span className="normal-case tracking-normal">{ctx.folios[0]?.folio}</span>
+                 </h3>
+                 <ul className="divide-y divide-zinc-100 text-xs">
+-                  {billLines.map((line) => (
+-                    <li key={`${line.name}${line.sr_group ?? ""}`} className="flex items-start justify-between gap-3 px-2.5 py-1">
+-                      <span className="min-w-0 text-zinc-700">
+-                        <span className="font-medium">{t(line.charge_type)}</span>
+-                        {line.description ? <span className="text-zinc-500">: {line.description}</span> : null}
+-                        {line.sr_order ? <SrOrderItems order={line.sr_order} group={line.sr_group} /> : null}
+-                        {line.is_alcohol ? <span className="ms-1 text-[10px] font-semibold uppercase text-rose-600">{t("Guest only")}</span> : null}
+-                        {line.posts_at_checkout ? <span className="ms-1 text-[10px] font-semibold uppercase text-amber-700">{t("At check-out")}</span> : null}
+-                        {line.folio_type !== "Guest" ? <span className="ms-1 text-zinc-400">({t(line.folio_type)})</span> : null}
+-                      </span>
+-                      <span className="shrink-0 tabular-nums text-zinc-800">{fmt(exTax ? line.amount : line.amount + line.gst_amount)}</span>
++                  {billGroups.map((g) => (
++                    <li key={g.name} className="list-none">
++                      <p className="flex justify-between bg-zinc-100 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-600">
++                        <span>{t(g.name)}</span>
++                        <span className="tabular-nums">{fmt(g.lines.reduce((x, l) => x + (exTax ? l.amount : l.amount + l.gst_amount), 0))}</span>
++                      </p>
++                      <ul className="divide-y divide-zinc-100">
++                        {g.lines.map((line) => (
++                          <li key={`${line.name}${line.sr_group ?? ""}`} className="flex items-start justify-between gap-3 px-2.5 py-1">
++                            <span className="min-w-0 text-zinc-700">
++                              <span className="font-medium">{t(line.charge_type)}</span>
++                              {line.description ? <span className="text-zinc-500">: {line.description}</span> : null}
++                              {line.sr_order ? <SrOrderItems order={line.sr_order} group={line.sr_group} /> : null}
++                              {line.is_alcohol ? <span className="ms-1 text-[10px] font-semibold uppercase text-rose-600">{t("Guest only")}</span> : null}
++                              {line.posts_at_checkout ? <span className="ms-1 text-[10px] font-semibold uppercase text-amber-700">{t("At check-out")}</span> : null}
++                              {line.folio_type !== "Guest" ? <span className="ms-1 text-zinc-400">({t(line.folio_type)})</span> : null}
++                            </span>
++                            <span className="shrink-0 tabular-nums text-zinc-800">{fmt(exTax ? line.amount : line.amount + line.gst_amount)}</span>
++                          </li>
++                        ))}
++                      </ul>
+                     </li>
+                   ))}
+                   {exTax && taxTotal > EPS && (
+@@ -1268,6 +1281,15 @@
+                   <li className="flex justify-between px-2.5 py-1 text-zinc-500"><span>{t("Paid so far")}</span><span className="tabular-nums">{fmt(ctx.totals.paid)}</span></li>
+                 </ul>
+               </section>
++              <div className="flex justify-end">
++                <Button variant="outline" onClick={() => setFullBill(true)}>{t("Show full bill")}</Button>
++              </div>
++              {fullBill && (
++                <SrFullBill reservation={props.reservation} guest={r.guest_name}
++                  info={[r.room_number ? t("Room {n}", { n: r.room_number }) : null, `${r.check_in_date} → ${r.check_out_date}`].filter(Boolean).join(" · ")}
++                  groups={billGroups.map((g) => ({ name: g.name, lines: g.lines.map((l) => ({ ...l, amount: exTax ? l.amount : l.amount + l.gst_amount })) }))}
++                  taxTotal={exTax ? taxTotal : 0} totals={ctx.totals} fmt={fmt} onClose={() => setFullBill(false)} />
++              )}
+ 
+           {show("review") && inHouse && ctx.folios.some((f) => f.folio_type === "Guest" && f.status === "Open") && (
+             <details className="rounded-xl border border-zinc-200 p-2.5">
+--- /dev/null
++++ b/frontend/src/components/SrFullBill.tsx
+@@ -0,0 +1,115 @@
++import { useState } from "react"
++import { createPortal } from "react-dom"
++import { Printer, X } from "lucide-react"
++import { call } from "../lib/api"
++import { serverError } from "../lib/resource"
++import { useT } from "../lib/i18n"
++import { Button } from "./ui/button"
++import SrOrderItems from "./SrOrderItems"
++
++interface Line {
++  name: string
++  charge_type: string
++  description: string
++  amount: number
++  gst_amount: number
++  posting_date?: string
++  sr_order?: string
++  sr_group?: string
++  posts_at_checkout?: boolean
++}
++
++/** SR: the whole bill in a big, clean view for the guest: room, food, soft drinks, laundry and the rest, with
++ *  subtotals, tax, paid and balance. Print, download or send it as a draft (not an invoice). */
++export default function SrFullBill(props: {
++  reservation: string
++  guest: string
++  info: string
++  groups: { name: string; lines: Line[] }[]
++  taxTotal: number
++  totals: { charges: number; paid: number; balance: number }
++  fmt: (n: number) => string
++  onClose: () => void
++}) {
++  const { t } = useT()
++  const [error, setError] = useState<string | null>(null)
++  const pdf = `/api/method/sr_customisation.bill_draft.download?reservation=${encodeURIComponent(props.reservation)}`
++
++  async function whatsapp() {
++    setError(null)
++    try {
++      const info = await call<{ phone: string | null; message: string }>(
++        "sr_customisation.bill_draft.whatsapp_info", { reservation: props.reservation })
++      const digits = (info.phone ?? "").replace(/\D/g, "")
++      if (!digits) { setError(t("This guest has no phone number on file.")); return }
++      window.open(pdf, "_blank")
++      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(info.message)}`, "_blank")
++    } catch (e) {
++      setError(serverError(e))
++    }
++  }
++
++  return createPortal(
++    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[4px]" role="dialog" aria-modal="true">
++      <div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
++        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-200 px-6 py-4">
++          <div>
++            <h2 className="text-xl font-semibold text-zinc-900">{props.guest}</h2>
++            <p className="text-sm text-zinc-500">{props.info}</p>
++            <p className="mt-1 inline-block rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">
++              {t("Draft bill, not an invoice. Amounts may change until check-out.")}
++            </p>
++          </div>
++          <div className="flex flex-wrap items-center gap-2">
++            <a href={pdf} target="_blank" rel="noreferrer"
++              className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:border-brand-400">
++              <Printer className="size-4" aria-hidden />{t("Print")}
++            </a>
++            <a href={pdf} download target="_blank" rel="noreferrer"
++              className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:border-brand-400">{t("Download PDF")}</a>
++            <Button variant="outline" onClick={() => void whatsapp()}>{t("Send on WhatsApp")}</Button>
++            <button type="button" aria-label={t("Close")} onClick={props.onClose} className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100">
++              <X className="size-5" aria-hidden />
++            </button>
++          </div>
++        </div>
++        {error && <p role="alert" className="px-6 pt-2 text-sm text-rose-700">{error}</p>}
++        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
++          {props.groups.map((g) => (
++            <section key={g.name}>
++              <h3 className="flex justify-between border-b-2 border-zinc-900 pb-1 text-base font-bold text-zinc-900">
++                <span>{t(g.name)}</span>
++                <span className="tabular-nums">{props.fmt(g.lines.reduce((s, l) => s + l.amount, 0))}</span>
++              </h3>
++              <ul className="divide-y divide-zinc-100 text-base">
++                {g.lines.map((l) => (
++                  <li key={`${l.name}${l.sr_group ?? ""}`} className="flex items-start justify-between gap-4 py-2">
++                    <span className="min-w-0 text-zinc-800">
++                      {l.posting_date ? <span className="me-2 text-sm text-zinc-400">{l.posting_date}</span> : null}
++                      <span className="font-medium">{t(l.charge_type)}</span>
++                      {l.description ? <span className="text-zinc-500">: {l.description}</span> : null}
++                      {l.sr_order ? <SrOrderItems order={l.sr_order} group={l.sr_group} /> : null}
++                    </span>
++                    <span className="shrink-0 tabular-nums">{props.fmt(l.amount)}</span>
++                  </li>
++                ))}
++              </ul>
++            </section>
++          ))}
++          <div className="ms-auto w-full max-w-sm space-y-1 text-base">
++            {props.taxTotal > 0.009 && (
++              <>
++                <p className="flex justify-between text-zinc-600"><span>CGST</span><span className="tabular-nums">{props.fmt(props.taxTotal / 2)}</span></p>
++                <p className="flex justify-between text-zinc-600"><span>SGST</span><span className="tabular-nums">{props.fmt(props.taxTotal / 2)}</span></p>
++              </>
++            )}
++            <p className="flex justify-between border-t-2 border-zinc-900 pt-1 text-xl font-bold"><span>{t("Total")}</span><span className="tabular-nums">{props.fmt(props.totals.charges)}</span></p>
++            <p className="flex justify-between text-zinc-600"><span>{t("Paid so far")}</span><span className="tabular-nums">{props.fmt(props.totals.paid)}</span></p>
++            <p className="flex justify-between text-xl font-bold text-rose-700"><span>{t("Balance")}</span><span className="tabular-nums">{props.fmt(props.totals.balance)}</span></p>
++          </div>
++        </div>
++      </div>
++    </div>,
++    document.body,
++  )
++}
