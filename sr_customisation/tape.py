@@ -19,7 +19,7 @@ def tape_chart(**kw):
 	res = {r.name: r for r in frappe.get_all(
 		"Reservation", filters={"name": ["in", names]},
 		fields=["name", "guest", "children", "nights", "meal_plan", "special_requests", "internal_remarks",
-		        "sr_agreed_rate_typed", "sr_rate_tax_mode", "advance_paid", "amount_after_tax", "channel",
+		        "sr_agreed_rate_typed", "sr_rate_tax_mode", "sr_is_comp", "sr_comp_by", "advance_paid", "amount_after_tax", "channel",
 		        "company", "group_booking"])}
 	phones = {g.name: g.phone for g in frappe.get_all(
 		"Guest", filters={"name": ["in", [r.guest for r in res.values() if r.guest]]}, fields=["name", "phone"])}
@@ -47,6 +47,7 @@ def tape_chart(**kw):
 		b["tip"] = {
 			"children": r.children, "nights": r.nights,
 			"meal_plan": (r.meal_plan or "").split("-")[-1] or None,
+			"comp": r.sr_comp_by if r.sr_is_comp else None,
 			"agreed_rate": flt(r.sr_agreed_rate_typed) or None, "tax_mode": r.sr_rate_tax_mode,
 			"advance_paid": flt(r.advance_paid), "total": flt(r.amount_after_tax),
 			"phone": phones.get(r.guest), "company": companies.get(r.company),

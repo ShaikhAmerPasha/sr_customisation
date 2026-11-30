@@ -26,7 +26,7 @@ def _can_set_rate_or_flag() -> bool:
 kamra_api._can_set_rate = _can_set_rate_or_flag
 
 _EXTRA = ("agreed_rate", "agreed_rate_tax_mode", "rate_approved_by", "rate_discount_reason", "gst_number",
-	"internal_remarks", "new_company")
+	"internal_remarks", "new_company", "complimentary")
 
 
 def _approvers(property: str) -> list[str]:
@@ -210,6 +210,8 @@ def _single(kw: dict, enforce: bool):
 	extra = {k: kw.pop(k, None) for k in _EXTRA}
 	if enforce:
 		_create_company(extra, kw)
+	if cint(extra.get("complimentary")):
+		return extra, _complimentary(kw, extra, enforce)
 	agreed = flt(extra.get("agreed_rate"))
 	if agreed <= 0:
 		if enforce and _common(extra):
@@ -224,6 +226,42 @@ def _single(kw: dict, enforce: bool):
 		v = _room_values(info, approver, reason, _common(extra))
 		_plan([{"sig": None, **v}], {})
 	return extra, info
+
+
+def _complimentary(kw: dict, extra: dict, enforce: bool):
+	"""A complimentary room: the room, its meal plan and extra guests are free. Who approved it and why are
+	required, and are kept on the booking. The prices are set to zero on save (apply_complimentary), after
+	Kamra has priced the stay, so the value given away is known."""
+	approver = (extra.get("rate_approved_by") or "").strip()
+	reason = (extra.get("rate_discount_reason") or "").strip()
+	if enforce:
+		if not approver:
+			frappe.throw(_("Pick who approved the complimentary room."))
+		if not reason:
+			frappe.throw(_("Give the reason the room is complimentary."))
+		text = _("Complimentary room, approved by {0}: {1}").format(approver, reason)
+		values = {**_common(extra), "sr_is_comp": 1, "sr_comp_by": approver, "sr_comp_reason": reason,
+		          "rate_approved_by": approver, "rate_discount_reason": reason}
+		_plan([{"sig": None, "values": values, "comment": text}], {})
+	return None
+
+
+def apply_complimentary(doc, method=None):
+	"""Reservation.validate (after Kamra priced the stay): a complimentary booking posts nothing. The nights' room
+	rate, meal and extra-guest charge go to zero; the value they would have had is kept in sr_comp_value."""
+	if not cint(doc.get("sr_is_comp")):
+		return
+	rows = doc.get("night_rates") or []
+	value = sum((flt(r.rate) + flt(r.meal_amount)) * (1 + flt(r.gst_rate) / 100) for r in rows)
+	value += flt(doc.get("over_capacity_charge")) * len(rows)
+	if value > 0.009:
+		doc.sr_comp_value = round(value, 2)
+	for r in rows:
+		r.rate = 0
+		r.meal_amount = 0
+	doc.over_capacity_charge = 0
+	doc.amount_before_tax = doc.tax_amount = doc.amount_after_tax = 0
+	doc.discount_amount = 0
 
 
 @frappe.whitelist()

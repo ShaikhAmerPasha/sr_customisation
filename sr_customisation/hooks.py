@@ -313,6 +313,7 @@ doc_events = {
 	"Corporate Account": {"validate": "sr_customisation.gst.corporate_validate"},
 	"Reservation": {
 		"before_validate": "sr_customisation.rates.inject_agreed_rate",
+		"validate": "sr_customisation.rates.apply_complimentary",
 		"after_insert": "sr_customisation.rates.add_comment_after_insert",
 	},
 }

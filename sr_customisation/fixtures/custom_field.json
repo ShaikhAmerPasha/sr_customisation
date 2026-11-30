@@ -314,5 +314,49 @@
   "default": "Beverages\nJuices\nTea\nCoffee\nMocktails\nSoft Drinks",
   "insert_after": "sr_lock_closed_days",
   "description": "One menu category per line. Restaurant bills show these dishes as Soft drinks & beverages; every other category is Food."
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Reservation",
+  "module": "SR Customisation",
+  "name": "Reservation-sr_is_comp",
+  "fieldname": "sr_is_comp",
+  "fieldtype": "Check",
+  "label": "Complimentary room",
+  "insert_after": "rate_discount_reason",
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Reservation",
+  "module": "SR Customisation",
+  "name": "Reservation-sr_comp_by",
+  "fieldname": "sr_comp_by",
+  "fieldtype": "Data",
+  "label": "Complimentary approved by",
+  "insert_after": "sr_is_comp",
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Reservation",
+  "module": "SR Customisation",
+  "name": "Reservation-sr_comp_reason",
+  "fieldname": "sr_comp_reason",
+  "fieldtype": "Small Text",
+  "label": "Complimentary reason",
+  "insert_after": "sr_comp_by",
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Reservation",
+  "module": "SR Customisation",
+  "name": "Reservation-sr_comp_value",
+  "fieldname": "sr_comp_value",
+  "fieldtype": "Currency",
+  "label": "Complimentary value",
+  "insert_after": "sr_comp_reason",
+  "read_only": 1
  }
 ]

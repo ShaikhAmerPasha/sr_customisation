@@ -12,6 +12,7 @@ from kamra.authz import require_perm
 _FIELDS = (
 	"agreed_rate", "sr_agreed_rate_typed", "sr_rate_tax_mode", "sr_system_rate", "rate_approved_by",
 	"rate_discount_reason", "gst_number", "internal_remarks", "meal_plan", "sr_discount_percent",
+	"sr_is_comp", "sr_comp_by", "sr_comp_reason", "sr_comp_value",
 )
 
 
@@ -33,6 +34,8 @@ def reservation_extras(reservation: str):
 		"gst_number": d.gst_number or None,
 		"pan_number": d.gst_number[2:12] if d.gst_number and len(d.gst_number) >= 12 else None,
 		"internal_remarks": d.internal_remarks or "",
+		"complimentary": bool(d.sr_is_comp), "comp_by": d.sr_comp_by, "comp_reason": d.sr_comp_reason,
+		"comp_value": flt(d.sr_comp_value) or None,
 	}
 
 
