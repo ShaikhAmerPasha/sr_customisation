@@ -1,0 +1,32 @@
+--- a/frontend/src/screens/FolioView.tsx
++++ b/frontend/src/screens/FolioView.tsx
+@@ -1294,17 +1294,18 @@
+                       { label: "SGST", rate: g.rate / 2, amount: g.sgst },
+                     ],
+                   }))).map((r) => (
+-                    <tr key={r.rate}>
+-                      <td className="py-1.5 pr-3">{r.rate}%</td>
+-                      <td className="py-1.5 pr-3 text-right text-zinc-500">
+-                        {t("taxable {cur}{amount}", { cur: cur(), amount: inr(r.taxable) })}
+-                      </td>
+-                      <td className="py-1.5 text-right">
+-                        {r.parts
+-                          .map((x) => `${x.label} @ ${x.rate}% ${cur()}${inr(x.amount)}`)
+-                          .join(" · ")}
+-                      </td>
+-                    </tr>
++                    <Fragment key={r.rate}>
++                      {/* SR: each tax part (CGST, SGST) on its own row */}
++                      {(r.parts.length ? r.parts : [{ label: taxLabel(), rate: r.rate, amount: r.total_tax }]).map((x, i) => (
++                        <tr key={x.label}>
++                          <td className="py-1.5 pr-3">{i === 0 ? `${r.rate}%` : ""}</td>
++                          <td className="py-1.5 pr-3 text-right text-zinc-500">
++                            {i === 0 ? t("taxable {cur}{amount}", { cur: cur(), amount: inr(r.taxable) }) : ""}
++                          </td>
++                          <td className="py-1.5 text-right">{`${x.label} @ ${x.rate}% ${cur()}${inr(x.amount)}`}</td>
++                        </tr>
++                      ))}
++                    </Fragment>
+                   ))}
+                 </tbody>
+               </table>

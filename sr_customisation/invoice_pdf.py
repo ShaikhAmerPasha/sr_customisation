@@ -32,8 +32,10 @@ def _html(d: dict) -> str:
 			f"<td class=r>{_m(ln.get('gst_amount'))}</td><td class=r>{_m(ln.get('total'))}</td></tr>")
 	tax = []
 	for t in d.get("tax_summary", []):
-		parts = " + ".join(f"{h(x['label'])} {_m(x['amount'])}" for x in t.get("parts", []))
-		tax.append(f"<tr><td>{flt(t['rate']):g}%</td><td class=r>{_m(t['taxable'])}</td><td class=r>{_m(t['total_tax'])}</td><td>{parts}</td></tr>")
+		parts = t.get("parts") or [{"label": tax_label, "rate": t["rate"], "amount": t["total_tax"]}]
+		for i, x in enumerate(parts):
+			tax.append(f"<tr><td>{flt(t['rate']):g}%</td><td class=r>{_m(t['taxable']) if i == 0 else ''}</td>"
+			           f"<td>{h(x['label'])} @ {flt(x.get('rate')):g}%</td><td class=r>{_m(x['amount'])}</td></tr>")
 	pays = []
 	for x in d.get("payments", []):
 		if flt(x.get("amount")) == 0:
@@ -63,7 +65,7 @@ th{{background:#f1f1f1}} th,td{{font-size:10px}} .r{{text-align:right}} .c{{text
 <table><tr><th>Date</th><th>Description</th><th class=c>{h(doc.get('service_code_label') or 'SAC')}</th><th class=r>Amount</th><th class=r>{h(tax_label)} %</th><th class=r>{h(tax_label)}</th><th class=r>Total</th></tr>
 {''.join(rows)}</table>
 <h2>{h(tax_label)} summary</h2>
-<table><tr><th>Rate</th><th class=r>Taxable</th><th class=r>Tax</th><th>Split</th></tr>{''.join(tax)}</table>
+<table><tr><th>Rate</th><th class=r>Taxable</th><th>Tax</th><th class=r>Amount</th></tr>{''.join(tax)}</table>
 {('<h2>Payments</h2><table>' + ''.join(pays) + '</table>') if pays else ''}
 <table style="margin-top:12px;width:50%;margin-left:50%"><tr class=tot><td>Total</td><td class=r>{_m(total)}</td></tr>
 <tr><td>Paid</td><td class=r>{_m(paid)}</td></tr><tr><td>Balance</td><td class=r>{_m(total - paid)}</td></tr></table>
