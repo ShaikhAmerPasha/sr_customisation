@@ -1,0 +1,172 @@
+--- a/frontend/src/components/ui/sheet.tsx
++++ b/frontend/src/components/ui/sheet.tsx
+@@ -1,3 +1,4 @@
++import { useBackToClose } from "../../lib/srBack"
+ import { useEffect } from "react"
+ import { X } from "lucide-react"
+ import { Button } from "./button"
+@@ -19,6 +20,7 @@
+   compact?: boolean
+ }) {
+   useUILanguage()
++  useBackToClose(props.onClose)
+   useEffect(() => {
+     const onKey = (e: KeyboardEvent) => {
+       if (e.key === "Escape") props.onClose()
+--- a/frontend/src/components/SrFullBill.tsx
++++ b/frontend/src/components/SrFullBill.tsx
+@@ -4,6 +4,7 @@
+ import { call } from "../lib/api"
+ import { serverError } from "../lib/resource"
+ import { useT } from "../lib/i18n"
++import { useBackToClose } from "../lib/srBack"
+ import SrOrderItems from "./SrOrderItems"
+ 
+ interface Line {
+@@ -43,6 +44,7 @@
+   onClose: () => void
+ }) {
+   const { t } = useT()
++  useBackToClose(props.onClose)
+   const [error, setError] = useState<string | null>(null)
+   const pdf = `/api/method/sr_customisation.bill_draft.download?reservation=${encodeURIComponent(props.reservation)}`
+   const btn = "rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-center text-xs font-medium text-zinc-800 hover:border-brand-600"
+--- a/frontend/src/screens/EndOfDayWizard.tsx
++++ b/frontend/src/screens/EndOfDayWizard.tsx
+@@ -20,6 +20,7 @@
+ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
+ import { call } from "../lib/api"
+ import CheckOutDialog from "../components/CheckOutDialog"
++import ReservationDetail from "./ReservationDetail"
+ import CheckInDialog from "../components/CheckInDialog"
+ import NoShowDialog from "../components/NoShowDialog"
+ import {
+@@ -164,11 +165,13 @@
+   no_shows: "Repeated no-shows",
+ }
+ 
++// SR: a confirmation number opens that reservation in a panel on this page (set by the page below)
++let openStay: (reservation: string) => void = () => {}
+ const resLink = (r: CheckItem) =>
+   r.reservation ? (
+-    <Link className="font-medium text-brand-700 hover:underline" to={`/reservations?q=${encodeURIComponent(String(r.reservation))}`}>
++    <button type="button" className="text-start font-medium text-brand-700 hover:underline" onClick={() => openStay(String(r.reservation))}>
+       {String(r.reservation)}
+-    </Link>
++    </button>
+   ) : (
+     "-"
+   )
+@@ -413,7 +416,6 @@
+ 
+ export default function EndOfDayWizard() {
+   const { t } = useT()
+-  const navigate = useNavigate()
+   const { property: rawProperty = "" } = useParams()
+   const property = decodeURIComponent(rawProperty)
+   const [params, setParams] = useSearchParams()
+@@ -443,6 +445,11 @@
+ 
+   // check-out opens the guided check-out sheet (settle, credit, invoice)
+   const [checkingOut, setCheckingOut] = useState<string | null>(null)
++  const [viewing, setViewing] = useState<string | null>(null)
++  useEffect(() => {
++    openStay = setViewing
++    return () => { openStay = () => {} }
++  }, [])
+   const [checkingIn, setCheckingIn] = useState<string | null>(null)
+   const [markingNoShow, setMarkingNoShow] = useState<string | null>(null)
+ 
+@@ -544,24 +551,8 @@
+           />
+         )
+       case "departures_due": {
+-        const zero = items.filter((r) => Math.abs(Number(r.balance ?? 0)) < 0.01)
+         return (
+           <>
+-            {!state.ran && zero.length > 0 && (
+-              <div className="flex justify-end">
+-                <Button variant="outline" disabled={!!busy}
+-                  onClick={() =>
+-                    act("bulk", () =>
+-                      withPin(async (pin) => {
+-                        for (const r of zero)
+-                          await call("kamra.ledger.quick_checkout", { reservation: r.reservation, pin })
+-                      }),
+-                    )
+-                  }>
+-                  {t("Quick check out {n} zero-balance departures", { n: zero.length })}
+-                </Button>
+-              </div>
+-            )}
+             <StepTable
+               cols={STAY_COLS}
+               rows={items}
+@@ -569,12 +560,8 @@
+               actions={(r) =>
+                 state.ran ? null : (
+                   <div className="flex justify-end gap-1">
+-                    <Button variant="outline" className="h-7 px-2 text-xs" disabled={!!busy}
+-                      onClick={() => setCheckingOut(String(r.reservation))}>
+-                      {t("Check out")}
+-                    </Button>
+                     <Button variant="ghost" className="h-7 px-2 text-xs"
+-                      onClick={() => navigate(`/reservations?q=${encodeURIComponent(String(r.reservation))}`)}>
++                      onClick={() => setViewing(String(r.reservation))}>
+                       {t("Extend stay")}
+                     </Button>
+                   </div>
+@@ -822,6 +809,9 @@
+           }}
+         />
+       )}
++      {viewing && (
++        <ReservationDetail row={{ name: viewing }} reload={() => void load()} onClose={() => { setViewing(null); void load() }} />
++      )}
+       {checkingOut && (
+         <CheckOutDialog
+           reservation={checkingOut}
+--- /dev/null
++++ b/frontend/src/lib/srBack.ts
+@@ -0,0 +1,41 @@
++import { useEffect, useRef } from "react"
++
++/** SR: the browser Back button (and the back gesture on a tablet) closes the panel or pop-up that is open, and a
++ *  second Back goes to the page before. Each open panel adds one history entry; closing it by hand takes that entry
++ *  away again, so the history stays as the guest of the page left it. */
++const stack: { id: string; close: () => void }[] = []
++let ignore = 0
++let listening = false
++
++function onPop() {
++  if (ignore > 0) {
++    ignore -= 1
++    return
++  }
++  stack[stack.length - 1]?.close()
++}
++
++export function useBackToClose(onClose: () => void) {
++  const close = useRef(onClose)
++  close.current = onClose
++  useEffect(() => {
++    const id = `${Date.now()}-${Math.random()}`
++    if (!listening) {
++      window.addEventListener("popstate", onPop)
++      listening = true
++    }
++    window.history.pushState({ ...(window.history.state ?? {}), srPanel: id }, "")
++    stack.push({ id, close: () => close.current() })
++    return () => {
++      const at = stack.findIndex((s) => s.id === id)
++      if (at >= 0) stack.splice(at, 1)
++      // closed by hand: take our history entry away, unless the page has moved on in the meantime
++      window.setTimeout(() => {
++        if (window.history.state?.srPanel === id) {
++          ignore += 1
++          window.history.back()
++        }
++      }, 0)
++    }
++  }, [])
++}
