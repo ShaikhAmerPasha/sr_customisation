@@ -1,0 +1,116 @@
+--- a/frontend/src/components/SrOrderItems.tsx
++++ b/frontend/src/components/SrOrderItems.tsx
+@@ -12,6 +12,8 @@
+ /** SR: the dishes of a restaurant bill, on request. "Show items" opens them in place; "Print slip" prints the
+  *  order as a restaurant bill slip (80 mm). The folio line itself stays short. */
+ export default function SrOrderItems({ order, group }: { order: string; group?: string }) {
++  // several orders of one invoice line come comma-separated: their dishes are shown together
++  const orders = order.split(",").filter(Boolean)
+   const { t } = useT()
+   const [open, setOpen] = useState(false)
+   const [data, setData] = useState<Items | null>(null)
+@@ -20,14 +22,23 @@
+   async function toggle() {
+     setOpen((o) => !o)
+     if (!data && !open) {
+-      try { setData(await call<Items>("sr_customisation.pos_view.order_items", { order })) } catch (e) { setError(serverError(e)) }
++      try {
++        const all = await Promise.all(orders.map((o) => call<Items>("sr_customisation.pos_view.order_items", { order: o })))
++        const merged = new Map<string, Items["items"][number]>()
++        for (const it of all.flatMap((x) => x.items)) {
++          const k = `${it.group}|${it.item_name}|${it.rate}`
++          const m = merged.get(k)
++          if (m) { m.qty += it.qty; m.amount += it.amount } else merged.set(k, { ...it })
++        }
++        setData({ order, items: [...merged.values()] })
++      } catch (e) { setError(serverError(e)) }
+     }
+   }
+ 
+   async function print() {
+     setError(null)
+     try {
+-      const html = await call<string>("sr_customisation.pos_view.slip_html", { order })
++      const html = await call<string>("sr_customisation.pos_view.slip_html", { order: orders[0] })
+       // a hidden frame, so no pop-up can be blocked
+       const f = document.createElement("iframe")
+       f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"
+@@ -50,9 +61,11 @@
+       <button type="button" className="text-xs font-medium text-brand-700 hover:underline" onClick={() => void toggle()}>
+         {open ? t("Hide items") : t("Show items")} {open ? "▾" : "▸"}
+       </button>
+-      <button type="button" className="text-xs font-medium text-zinc-500 hover:underline" onClick={() => void print()}>
+-        {t("Print slip")}
+-      </button>
++      {orders.length === 1 && (
++        <button type="button" className="text-xs font-medium text-zinc-500 hover:underline" onClick={() => void print()}>
++          {t("Print slip")}
++        </button>
++      )}
+       {error && <span className="text-xs text-rose-700">{error}</span>}
+       {open && data && (
+         <span className="block w-full basis-full rounded-md bg-zinc-50 px-2 py-1.5 text-xs text-zinc-700">
+--- a/frontend/src/screens/FolioView.tsx
++++ b/frontend/src/screens/FolioView.tsx
+@@ -46,6 +46,8 @@
+       allowance_serial?: string | null
+       /** SR: a restaurant order shown as Food / Soft drinks & beverages */
+       sr_order?: string
++      /** SR: an invoice line that covers several orders of one outlet and day */
++      sr_orders?: string[]
+       sr_group?: string
+       /** on a void's reversal line: the line it reverses (both stay on the bill) */
+       reversal_of?: string | null
+@@ -439,6 +441,8 @@
+   // to the raw folio rows so a cached older payload still renders
+   const lines = data.lines ?? folio.charges.map((c) => ({ ...c, row: c.name, qty: 1, rate: c.amount, service_code: null }))
+   const taxRows = data.tax_summary ?? []
++  // SR: where the tax is CGST + SGST, each has its own column on the lines
++  const splitTax = taxRows.some((r) => r.parts.length > 1)
+   // a bill with no tax on any line prints no tax columns or totals
+   const taxed = Number(folio.tax_total) !== 0 ||
+     folio.charges.some((c) => Number(c.gst_rate) !== 0 || Number(c.gst_amount) !== 0)
+@@ -795,7 +799,8 @@
+       {folio.folio_type === "Group" && <SrGroupBill folio={name} />}
+ 
+       {/* printable document */}
+-      <Card className="print:border-0 print:shadow-none">
++      <style>{`@media print{@page{margin:9mm}.sr-inv td,.sr-inv th{padding-top:3px!important;padding-bottom:3px!important}.sr-inv .mb-5,.sr-inv .mb-6{margin-bottom:8px!important}.sr-inv{font-size:11px}}`}</style>
++      <Card className="sr-inv print:border-0 print:shadow-none">
+         <CardContent className="py-6">
+           <div className="mb-4 flex items-center justify-center gap-3">
+             <span
+@@ -1117,7 +1122,9 @@
+                       </th>
+                       <th className="py-2 pr-3 text-right">{t("Amount {cur}", { cur: cur() })}</th>
+                       {taxed && <th className="py-2 pr-3 text-right">{taxLabel()} %</th>}
+-                      {taxed && <th className="py-2 pr-3 text-right">{taxLabel()} {cur()}</th>}
++                      {taxed && !splitTax && <th className="py-2 pr-3 text-right">{taxLabel()} {cur()}</th>}
++                      {splitTax && <th className="py-2 pr-3 text-right">CGST {cur()}</th>}
++                      {splitTax && <th className="py-2 pr-3 text-right">SGST {cur()}</th>}
+                       <th className="py-2 text-right">{t("Total {cur}", { cur: cur() })}</th>
+                       {editable && (
+                         <th className="py-2 pl-3 print:hidden" aria-label={t("Actions")} />
+@@ -1154,9 +1161,9 @@
+                             {/* on the guest's bill an allowance reads as a discount */}
+                             <span className="font-medium">{translate(c.charge_type === "Allowance" ? "Discount" : c.charge_type)}</span>
+                             {c.description && (
+-                              <span className="text-zinc-500"> - {c.description}</span>
++                              <span className="text-zinc-500"> - {c.description.replace(/\s*\((ORD|LND)-[^)]*\)/g, "")}</span>
+                             )}
+-                            {c.sr_order && <SrOrderItems order={c.sr_order} group={c.sr_group} />}
++                            {c.sr_order && <SrOrderItems order={(c.sr_orders?.length ? c.sr_orders : [c.sr_order]).join(",")} group={c.sr_group} />}
+                             {voided && (
+                               <span className="ml-1 rounded bg-zinc-100 px-1 text-xs text-zinc-500">{t("Voided")}</span>
+                             )}
+@@ -1173,7 +1180,9 @@
+                           </td>
+                           <td className="py-2 pr-3 text-right">{inr(c.amount)}</td>
+                           {taxed && <td className="py-2 pr-3 text-right">{c.gst_rate}%</td>}
+-                          {taxed && <td className="py-2 pr-3 text-right">{inr(c.gst_amount)}</td>}
++                          {taxed && !splitTax && <td className="py-2 pr-3 text-right">{inr(c.gst_amount)}</td>}
++                          {splitTax && <td className="py-2 pr-3 text-right">{inr(c.gst_amount / 2)}</td>}
++                          {splitTax && <td className="py-2 pr-3 text-right">{inr(c.gst_amount / 2)}</td>}
+                           <td className="py-2 text-right font-medium">{inr(c.total)}</td>
+                           {editable && (
+                             <td className="relative whitespace-nowrap py-2 pl-3 text-right print:hidden">
