@@ -1,0 +1,185 @@
+--- a/frontend/src/components/CheckOutDialog.tsx
++++ b/frontend/src/components/CheckOutDialog.tsx
+@@ -1,7 +1,7 @@
+ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+ import { Check, ExternalLink, Lightbulb, Loader2, Printer, TriangleAlert } from "lucide-react"
+ import { call, newIdempotencyKey } from "../lib/api"
+-import { MAX_LINES, allocate, splitProblem, splitTotals, type PayLine } from "../lib/splitPayment"
++import { allocate, lineAmount, type PayLine } from "../lib/splitPayment"
+ import { checkOutWithCredit } from "./CreditCheckout"
+ import { useCashierAuth } from "../lib/cashierAuth"
+ import { serverError } from "../lib/resource"
+@@ -362,6 +362,7 @@
+   const [chargeAmt, setChargeAmt] = useState("")
+   const [ticked, setTicked] = useState<Record<string, boolean>>({})
+   const [fullBill, setFullBill] = useState(false)
++  const amountTouched = useRef(false)
+   const shown = useRef(new Set<StepKey>())
+ 
+   const load = useCallback(async () => {
+@@ -407,7 +408,7 @@
+         return [{ id: newIdempotencyKey(), key: newIdempotencyKey(),
+           mode: ctx.payment_modes[0] || "Cash", amount: String(due), reference: "" }]
+       }
+-      return ls.length === 1 ? [{ ...ls[0], amount: String(due) }] : ls
++      return ls.length === 1 && !amountTouched.current ? [{ ...ls[0], amount: String(due) }] : ls
+     })
+     setRefundModes((prev) => {
+       const next = { ...prev }
+@@ -551,25 +552,11 @@
+   const collectTotal = (ctx?.collect ?? []).reduce((s, c) => s + c.amount, 0)
+   const refundTotal = (ctx?.refunds ?? []).reduce((s, r) => s + r.amount, 0)
+ 
+-  const splitTotal = splitTotals(payLines, collectTotal)
+-  const splitIssue = splitProblem(payLines, collectTotal, t)
+ 
+   function updateLine(id: string, patch: Partial<PayLine>) {
+     setPayLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)))
+   }
+ 
+-  function addLine() {
+-    setPayLines((ls) => ls.length >= MAX_LINES ? ls : [...ls, {
+-      id: newIdempotencyKey(), key: newIdempotencyKey(),
+-      mode: ctx?.payment_modes.find((m) => !ls.some((l) => l.mode === m)) || ctx?.payment_modes[0] || "Cash",
+-      amount: splitTotal.left > 0 ? String(splitTotal.left) : "", reference: "",
+-    }])
+-  }
+-
+-  function removeLine(id: string) {
+-    setPayLines((ls) => ls.length > 1 ? ls.filter((l) => l.id !== id) : ls)
+-  }
+-
+   /** SR: one press takes the money and checks the guest out. The payment lines are only posted here, all
+    *  together, so until this press the cashier can still change the split. */
+   async function payThenCheckOut() {
+@@ -766,16 +753,34 @@
+   const taxTotal = billLines.reduce((s, l) => s + l.gst_amount, 0)
+   const exTax = Boolean(ctx && Math.abs(billLines.reduce((s, l) => s + l.amount, 0) + taxTotal - ctx.totals.charges) < 1)
+ 
+-  /** SR: a payment mode button. One line still holding the whole balance switches mode; otherwise the mode
+-   *  takes what is left, so a split is: lower the first amount, then tap the next mode. */
++  /** SR: a payment mode button sets the mode of the one payment being taken. */
+   function pickMode(mode: string) {
+-    if (payLines.some((l) => l.mode === mode) && splitTotal.left <= EPS) return
+-    if (payLines.length === 1 && splitTotal.left <= EPS && !payLines[0].reference.trim()) {
+-      updateLine(payLines[0].id, { mode, network: undefined, last4: undefined })
+-      return
++    if (payLines[0]) updateLine(payLines[0].id, { mode, network: undefined, last4: undefined })
++  }
++
++  const payLine = payLines[0]
++  const payProblem = !ctx || !payLine || collectTotal <= EPS ? null
++    : !(lineAmount(payLine) > 0) ? t("Enter an amount above zero.")
++    : lineAmount(payLine) > collectTotal + EPS ? t("That is more than the balance.")
++    : !payLine.reference.trim() ? t("Enter a reference.")
++    : cardProblem(payLine.mode, payLine.network, payLine.last4) ? t(cardProblem(payLine.mode, payLine.network, payLine.last4) as string)
++    : null
++
++  /** SR: one payment at a time, posted now. The balance drops; check-out opens when it reaches zero. */
++  async function takePayment() {
++    if (!ctx || !payLine || payProblem) return
++    setBusy(true)
++    setError(null)
++    try {
++      if (ctx.pin_required) await ensureUnlocked()
++      await call("kamra.api.add_folio_payments", { payments: allocate([payLine], ctx.collect) })
++      amountTouched.current = false
++      setPayLines([])
++    } catch (e) {
++      setError(serverError(e))
+     }
+-    if (splitTotal.left > EPS && payLines.length < MAX_LINES)
+-      setPayLines((ls) => [...ls, { id: newIdempotencyKey(), key: newIdempotencyKey(), mode, amount: String(splitTotal.left), reference: "" }])
++    await load()
++    setBusy(false)
+   }
+ 
+   /** SR: complimentary restaurant and laundry bills carry no money: close them in one press. */
+@@ -828,14 +833,14 @@
+       why.push(credit?.can_override ? t("Write the reason for the credit override") : t("Company credit is blocked"))
+     if (need.settle && !settleDone) {
+       if (ctx && !ctx.till.open) why.push(t("Open your till, then enter the payment"))
+-      else if (collectTotal > EPS && splitIssue) why.push(splitIssue)
++      else if (collectTotal > EPS) why.push(t("Take the payment first"))
+       else if (refundTotal > EPS && !refundReason.trim()) why.push(t("Give the refund reason"))
+       else if (collectTotal <= EPS && refundTotal <= EPS)
+         why.push(settleProblems[0] ? translate(settleProblems[0].message) : t("Settle the bill first"))
+     }
+     if (ctx && !ctx.actions.can_check_out_role) why.push(t("Only Front Desk or a Hotel Admin can check the guest out"))
+   }
+-  const moneyPending = collectTotal > EPS || refundTotal > EPS
++  const moneyPending = refundTotal > EPS
+   const canGo = checkedOut
+     ? !tillBlocksInvoice
+     : !!ctx && why.length === 0 && ctx.actions.can_check_out_role &&
+@@ -1663,52 +1668,32 @@
+                       </button>
+                     ))}
+                   </div>
+-                  <div className="space-y-2">
+-                    {payLines.map((l, i) => (
+-                      <div key={l.id} className="grid grid-cols-[1fr_7rem_auto] items-end gap-2 sm:grid-cols-[10rem_8rem_1fr_auto]">
+-                        <label className="block text-xs">
+-                          <span className="mb-1 block text-zinc-500">{t("Payment mode")}</span>
+-                          <select className={inputCls} value={l.mode} onChange={(e) => updateLine(l.id, { mode: e.target.value })}>
+-                            {ctx.payment_modes.map((m) => <option key={m} value={m}>{t(m)}</option>)}
+-                          </select>
+-                        </label>
++                  {payLines.slice(0, 1).map((l) => (
++                    <div key={l.id} className="space-y-2">
++                      <div className="grid grid-cols-[8rem_1fr] items-end gap-2">
+                         <label className="block text-xs">
+                           <span className="mb-1 block text-zinc-500">{t("Amount")}</span>
+                           <input className={cn(inputCls, "tabular-nums")} type="number" min="0" inputMode="decimal"
+-                            value={l.amount} onChange={(e) => updateLine(l.id, { amount: e.target.value })} />
++                            value={l.amount} onChange={(e) => { amountTouched.current = true; updateLine(l.id, { amount: e.target.value }) }} />
+                         </label>
+-                        <label className="col-span-2 block text-xs sm:col-span-1">
+-                          <span className="mb-1 block text-zinc-500">
+-                            {t("Reference (required)")}
+-                          </span>
++                        <label className="block text-xs">
++                          <span className="mb-1 block text-zinc-500">{t("Reference (required)")}</span>
+                           <input className={inputCls} value={l.reference}
+                             onChange={(e) => updateLine(l.id, { reference: e.target.value })} />
+                         </label>
+-                        <button type="button" aria-label={t("Remove payment line")}
+-                          className="mb-1 rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 disabled:opacity-30"
+-                          disabled={payLines.length < 2} onClick={() => removeLine(l.id)}>
+-                          &times;<span className="sr-only">{i + 1}</span>
+-                        </button>
+-                        {isCard(l.mode) && (
+-                          <div className="col-span-full">
+-                            <CardNetworkPicker network={l.network} last4={l.last4} onChange={(patch) => updateLine(l.id, patch)} />
+-                          </div>
+-                        )}
+                       </div>
+-                    ))}
+-                  </div>
+-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+-                    <button type="button" className="font-medium text-brand-700 hover:underline disabled:opacity-40"
+-                      disabled={payLines.length >= MAX_LINES} onClick={addLine}>
+-                      {t("+ Add another payment mode")}
+-                    </button>
+-                    <span className="tabular-nums text-zinc-600">
+-                      {t("Entered {entered} · Left {left}", { entered: fmt(splitTotal.entered), left: fmt(splitTotal.left) })}
+-                    </span>
+-                  </div>
+-                  {splitIssue && payLines.length > 0 && (
+-                    <p className="mt-1 text-xs text-amber-700">{splitIssue}</p>
+-                  )}
++                      {isCard(l.mode) && (
++                        <CardNetworkPicker network={l.network} last4={l.last4} onChange={(patch) => updateLine(l.id, patch)} />
++                      )}
++                      <Button className="w-full" disabled={busy || !ctx.till.open || !!payProblem} onClick={() => void takePayment()}>
++                        {t("Take payment")} {fmt(Number(l.amount) || 0)}
++                      </Button>
++                      {payProblem && <p className="text-xs text-amber-700">{payProblem}</p>}
++                      {ctx.totals.paid > EPS && (
++                        <p className="text-xs text-zinc-500">{t("Paid so far")}: {fmt(ctx.totals.paid)}. {t("Take the rest the same way, then check out.")}</p>
++                      )}
++                    </div>
++                  ))}
+                 </Section>
+               )}
+ 
