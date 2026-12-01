@@ -1,0 +1,609 @@
+--- /dev/null
++++ b/frontend/src/screens/pos/PosFloor.tsx
+@@ -0,0 +1,360 @@
++import { useEffect, useRef, useState } from "react"
++import { BedDouble, Plus, Users } from "lucide-react"
++import { cn } from "../../lib/utils"
++import { cur, fmtAmount } from "../../lib/money"
++import { useT } from "../../lib/i18n"
++import type { InHouseRoom, OpenOrder, TableTile } from "../POS"
++
++/** The restaurant's start screen: every table and every in-house room as a
++ *  tile. A tap opens that table's or room's bill (or a new one) in the till.
++ *  All the bill work stays in the till; this only chooses where to start. */
++
++const TILE: Record<TableTile["state"], string> = {
++  vacant: "border-zinc-200 bg-white text-zinc-600 hover:border-brand-400 hover:text-brand-700",
++  running: "border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-400",
++  fired: "border-sky-300 bg-sky-50 text-sky-900 hover:border-sky-400",
++  ready: "border-emerald-300 bg-emerald-50 text-emerald-900 hover:border-emerald-400",
++  reserved: "border-violet-300 bg-violet-50 text-violet-900 hover:border-violet-400",
++  cleaning: "border-zinc-300 bg-zinc-100 text-zinc-500 hover:border-brand-400",
++}
++const LABEL: Record<TableTile["state"], string> = {
++  vacant: "Vacant", running: "Running", fired: "In kitchen", ready: "Ready", reserved: "Reserved", cleaning: "Cleaning",
++}
++const BLOCKED_TILE = "border-rose-300 bg-rose-50 text-rose-900 hover:border-rose-400"
++
++/** "12m" / "1h 5m" since a server timestamp. */
++function since(ts?: string) {
++  if (!ts) return ""
++  const m = Math.max(0, Math.round((Date.now() - new Date(ts.replace(" ", "T")).getTime()) / 60000))
++  return m < 60 ? `${m}m` : m < 600 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.round(m / 60)}h`
++}
++
++/** The same states Kamra gives a table: any bill in the kitchen, else any not yet sent, else ready. */
++function roomBillState(bills: OpenOrder[]): TableTile["state"] {
++  if (bills.some((o) => o.kot_fired && o.pending > 0)) return "fired"
++  if (bills.some((o) => !o.kot_fired)) return "running"
++  return "ready"
++}
++
++const roomNo = (r: InHouseRoom) => String(r.room_number)
++/** 101-110 -> "Floor 1"; rooms with no number pattern fall under "Rooms". */
++function floorOf(r: InHouseRoom): string {
++  const n = parseInt(roomNo(r), 10)
++  return Number.isNaN(n) || roomNo(r).length < 3 ? "Rooms" : `Floor ${Math.floor(n / 100)}`
++}
++
++export interface PosFloorProps {
++  mode: "tables" | "rooms"
++  onMode: (m: "tables" | "rooms") => void
++  loaded: boolean
++  tables: TableTile[]
++  rooms: InHouseRoom[]
++  open: OpenOrder[]
++  busy: boolean
++  /** a bill or an unsent order is open behind the Floor */
++  hasBill: boolean
++  onBackToBill: () => void
++  onOpenBill: (order: string) => void
++  onNewTable: (table: string) => void
++  onRoomOrder: (room: InHouseRoom) => void
++  onSeat: (t: TableTile) => void
++  onCloseRes: (t: TableTile, status: "Cancelled" | "No Show") => void
++  onClean: (t: TableTile) => void
++  onTemp: () => void
++  onReserve: () => void
++  refreshRooms: () => void
++}
++
++export default function PosFloor(p: PosFloorProps) {
++  const { t } = useT()
++  const [filter, setFilter] = useState<"all" | "available" | "occupied">("all")
++  const [pick, setPick] = useState<string | null>(null) // "t:T4" or "r:<room id>": a tile that needs a choice
++  const [notice, setNotice] = useState<string | null>(null)
++  const refresh = useRef(p.refreshRooms)
++  refresh.current = p.refreshRooms
++  useEffect(() => {
++    refresh.current()
++    const id = setInterval(() => refresh.current(), 30_000)
++    return () => clearInterval(id)
++  }, [])
++
++  // Escape closes the popup, as it does for Kamra's other pop-ups
++  useEffect(() => {
++    if (!pick) return
++    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPick(null) }
++    window.addEventListener("keydown", onKey)
++    return () => window.removeEventListener("keydown", onKey)
++  }, [pick])
++
++  const isTables = p.mode === "tables"
++  const busyTables = p.tables.filter((x) => x.state !== "vacant" && x.state !== "cleaning" && x.state !== "reserved").length
++  // bills that have no tile: takeaway and delivery, and room-service bills whose guest has left the room
++  const takeaway = p.open.filter((o) => o.order_type === "Takeaway" || o.order_type === "Delivery")
++  const strayRoomBills = p.open.filter((o) => o.order_type === "Room Service" && !p.rooms.some((r) => r.room === o.room))
++  const roomBills = (r: InHouseRoom) => p.open.filter((o) => o.order_type === "Room Service" && o.room === r.room)
++
++  // ---- tables ----
++  const shown = p.tables.filter((x) =>
++    filter === "all" || (filter === "available" ? x.state === "vacant" : x.state !== "vacant"))
++  const areas = [...new Set(shown.map((x) => x.area || t("Tables")))]
++  function tapTable(tile: TableTile) {
++    setNotice(null)
++    if (tile.state === "reserved") return setPick("t:" + tile.table)
++    if (tile.state === "cleaning") return p.onClean(tile)
++    if (tile.bills === 0) return p.onNewTable(tile.table)
++    if (tile.bills === 1) return p.onOpenBill(tile.orders[0].order)
++    setPick("t:" + tile.table)
++  }
++
++  // ---- rooms ----
++  const rooms = [...p.rooms].sort((a, b) => roomNo(a).localeCompare(roomNo(b), undefined, { numeric: true }))
++  const floors = [...new Set(rooms.map(floorOf))]
++  function tapRoom(r: InHouseRoom) {
++    setNotice(null)
++    if (Number(r.room_charges_allowed ?? 1) === 0) {
++      return setNotice(t("Room {n} cannot take charges to the room (set at check-in). Take payment at the outlet, or ask the front desk.", { n: roomNo(r) }))
++    }
++    const bills = roomBills(r)
++    if (bills.length === 0) return p.onRoomOrder(r)
++    if (bills.length === 1) return p.onOpenBill(bills[0].name)
++    setPick("r:" + r.room)
++  }
++
++  const pickedTable = pick?.startsWith("t:") ? p.tables.find((x) => x.table === pick.slice(2)) : undefined
++  const pickedRoom = pick?.startsWith("r:") ? p.rooms.find((x) => x.room === pick.slice(2)) : undefined
++
++  return (
++    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
++      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-100 px-3 py-2">
++        <div className="flex rounded-xl border border-zinc-200 bg-zinc-50 p-0.5">
++          {([["tables", t("Tables"), p.tables.length], ["rooms", t("Rooms"), p.rooms.length]] as const).map(([k, l, n]) => (
++            <button key={k} type="button" onClick={() => { setPick(null); setNotice(null); p.onMode(k) }}
++              aria-pressed={p.mode === k}
++              className={cn("rounded-lg px-4 py-1.5 text-sm font-semibold transition",
++                p.mode === k ? "bg-brand-600 text-white" : "text-zinc-600 hover:bg-white")}>
++              {l} <span className={cn("text-xs font-medium", p.mode === k ? "text-white/80" : "text-zinc-400")}>{n}</span>
++            </button>
++          ))}
++        </div>
++        <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600">
++          {isTables ? t("{n} busy", { n: busyTables }) : t("{n} with a food bill", { n: new Set(p.open.filter((o) => o.order_type === "Room Service").map((o) => o.room)).size })}
++        </span>
++        <span className="flex-1" />
++        {p.hasBill && (
++          <button type="button" onClick={p.onBackToBill}
++            className="rounded-lg border border-brand-600 px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50">
++            ← {t("Back to bill")}
++          </button>
++        )}
++        {isTables && (
++          <>
++            <div className="flex gap-1">
++              {([["all", t("All")], ["available", t("Available")], ["occupied", t("Occupied")]] as const).map(([k, l]) => (
++                <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k}
++                  className={cn("rounded-full px-2.5 py-1 text-xs font-medium",
++                    filter === k ? "bg-brand-600 text-white" : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200")}>{l}</button>
++              ))}
++            </div>
++            <button type="button" onClick={p.onReserve}
++              className="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-600 hover:border-violet-400 hover:text-violet-700">
++              + {t("Reserve")}
++            </button>
++            <button type="button" onClick={p.onTemp}
++              className="rounded-lg border border-dashed border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-500 hover:border-brand-500 hover:text-brand-700">
++              <Plus className="me-0.5 inline size-3" />{t("Temp table")}
++            </button>
++          </>
++        )}
++      </div>
++
++      <div className="min-h-0 flex-1 overflow-y-auto p-3">
++        <div className="mb-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-zinc-500">
++          {(isTables
++            ? [["Vacant", "border-zinc-300 bg-white"], ["Running", "border-amber-300 bg-amber-50"], ["In kitchen", "border-sky-300 bg-sky-50"],
++               ["Ready", "border-emerald-300 bg-emerald-50"], ["Reserved", "border-violet-300 bg-violet-50"], ["Cleaning", "border-zinc-300 bg-zinc-100"]]
++            : [["In house", "border-zinc-300 bg-white"], ["Running", "border-amber-300 bg-amber-50"], ["In kitchen", "border-sky-300 bg-sky-50"],
++               ["Ready", "border-emerald-300 bg-emerald-50"], ["Room charges blocked", "border-rose-300 bg-rose-50"]]
++          ).map(([l, c]) => (
++            <span key={l} className="flex items-center gap-1"><span className={"size-2.5 rounded border " + c} />{t(l)}</span>
++          ))}
++        </div>
++
++        {!p.loaded && <p className="py-10 text-center text-sm text-zinc-400">{t("Loading…")}</p>}
++
++        {p.loaded && isTables && p.tables.length === 0 && (
++          <p className="py-10 text-center text-sm text-zinc-500">
++            {t("No table layout for this outlet yet. Use New Bill for a takeaway, or add tables in the outlet settings.")}
++          </p>
++        )}
++        {p.loaded && isTables && p.tables.length > 0 && shown.length === 0 && (
++          <p className="py-10 text-center text-sm text-zinc-400">{t("No tables match.")}</p>
++        )}
++        {isTables && areas.map((a) => (
++          <section key={a} className="mb-4">
++            <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">{a}</h3>
++            <div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-2.5">
++              {shown.filter((x) => (x.area || t("Tables")) === a).map((tile) => (
++                <button key={tile.table} type="button" onClick={() => tapTable(tile)}
++                  className={cn("relative flex min-h-[4.75rem] flex-col rounded-xl border p-2.5 text-left transition", TILE[tile.state], tile.temp && "border-dashed")}>
++                  {tile.bills > 1 && (
++                    <span className="absolute -right-1.5 -top-1.5 flex items-center gap-0.5 rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
++                      <Users className="size-2.5" />{tile.bills}
++                    </span>
++                  )}
++                  <div className="flex items-baseline justify-between gap-1">
++                    <span className="truncate text-base font-bold">{tile.table}</span>
++                    {tile.bills > 0 && tile.since && <span className="shrink-0 text-[10px] font-medium opacity-60">{since(tile.since)}</span>}
++                  </div>
++                  <span className="text-[10px] font-semibold uppercase tracking-wide opacity-70">{t(LABEL[tile.state])}</span>
++                  <div className="mt-auto truncate text-xs">
++                    {tile.bills > 0
++                      ? <span className="font-semibold tabular-nums">{cur()}{fmtAmount(tile.order_total)}</span>
++                      : tile.state === "reserved" ? `${tile.res_time ?? ""} · ${tile.res_guest ?? ""}`
++                        : tile.seats ? t("{n} seats", { n: tile.seats }) : ""}
++                  </div>
++                </button>
++              ))}
++            </div>
++          </section>
++        ))}
++
++        {isTables && takeaway.length > 0 && (
++          <section className="mb-4">
++            <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">{t("Takeaway · delivery")}</h3>
++            <div className="flex flex-wrap gap-1.5">
++              {takeaway.map((o) => (
++                <button key={o.name} type="button" onClick={() => p.onOpenBill(o.name)}
++                  className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs transition hover:border-brand-400">
++                  {t(o.label)} <span className="tabular-nums text-zinc-400">{cur()}{fmtAmount(o.order_total)}</span>
++                </button>
++              ))}
++            </div>
++          </section>
++        )}
++
++        {p.loaded && !isTables && p.rooms.length === 0 && (
++          <p className="py-10 text-center text-sm text-zinc-500">{t("No guests in house.")}</p>
++        )}
++        {!isTables && floors.map((f) => (
++          <section key={f} className="mb-4">
++            <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">{f}</h3>
++            <div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-2.5">
++              {rooms.filter((r) => floorOf(r) === f).map((r) => {
++                const bills = roomBills(r)
++                const blocked = Number(r.room_charges_allowed ?? 1) === 0
++                const state = bills.length ? roomBillState(bills) : "vacant"
++                const total = bills.reduce((s, o) => s + (o.order_total || 0), 0)
++                const oldest = bills.map((o) => o.creation).sort()[0]
++                return (
++                  <button key={r.room} type="button" onClick={() => tapRoom(r)}
++                    className={cn("relative flex min-h-[4.75rem] flex-col rounded-xl border p-2.5 text-left transition",
++                      blocked ? BLOCKED_TILE : TILE[state])}>
++                    {bills.length > 1 && (
++                      <span className="absolute -right-1.5 -top-1.5 flex items-center gap-0.5 rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
++                        <Users className="size-2.5" />{bills.length}
++                      </span>
++                    )}
++                    <div className="flex items-baseline justify-between gap-1">
++                      <span className="flex items-center gap-1 truncate text-base font-bold"><BedDouble className="size-3.5 shrink-0 opacity-60" />{roomNo(r)}</span>
++                      {bills.length > 0 && <span className="shrink-0 text-[10px] font-medium opacity-60">{since(oldest)}</span>}
++                    </div>
++                    <span className="truncate text-xs">{r.guest_name || "-"}</span>
++                    <span className="text-[10px] font-semibold uppercase tracking-wide opacity-70">
++                      {blocked ? t("No room charges") : bills.length ? t(LABEL[state]) : t("In house")}
++                    </span>
++                    {bills.length > 0 && <span className="mt-auto text-xs font-semibold tabular-nums">{cur()}{fmtAmount(total)}</span>}
++                  </button>
++                )
++              })}
++            </div>
++          </section>
++        ))}
++        {!isTables && strayRoomBills.length > 0 && (
++          <section className="mb-4">
++            <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">{t("Room bills, guest no longer in house")}</h3>
++            <div className="flex flex-wrap gap-1.5">
++              {strayRoomBills.map((o) => (
++                <button key={o.name} type="button" onClick={() => p.onOpenBill(o.name)}
++                  className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs transition hover:border-brand-400">
++                  {t(o.label)} <span className="tabular-nums text-zinc-400">{cur()}{fmtAmount(o.order_total)}</span>
++                </button>
++              ))}
++            </div>
++          </section>
++        )}
++      </div>
++
++      {notice && (
++        <div role="status" className="flex shrink-0 items-center justify-between gap-3 border-t border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
++          <span>{notice}</span>
++          <button type="button" className="text-xs font-semibold" onClick={() => setNotice(null)}>{t("Dismiss")}</button>
++        </div>
++      )}
++
++      {(pickedTable || pickedRoom) && (
++        <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]" onClick={() => setPick(null)}>
++          <div className="w-full max-w-sm space-y-2 rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
++            {pickedTable && pickedTable.state === "reserved" && (
++              <>
++                <div className="flex items-center justify-between">
++                  <h4 className="text-sm font-bold text-zinc-800">{t("Table {n} reserved", { n: pickedTable.table })}</h4>
++                  <button type="button" className="text-zinc-400 hover:text-zinc-700" onClick={() => setPick(null)} aria-label={t("Close")}>✕</button>
++                </div>
++                <p className="text-xs text-zinc-600">
++                  {pickedTable.res_time} · {pickedTable.res_guest}{pickedTable.res_party ? ` · ${pickedTable.res_party} ${t("pax")}` : ""}
++                  {pickedTable.res_phone ? ` · ${pickedTable.res_phone}` : ""}
++                </p>
++                <div className="flex gap-2 pt-1">
++                  <button type="button" disabled={p.busy} className="flex-1 rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
++                    onClick={() => { setPick(null); p.onSeat(pickedTable) }}>{t("Seat now")}</button>
++                  <button type="button" disabled={p.busy} className="rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:border-zinc-400 disabled:opacity-50"
++                    onClick={() => { setPick(null); p.onCloseRes(pickedTable, "No Show") }}>{t("No show")}</button>
++                  <button type="button" disabled={p.busy} className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-rose-600 hover:border-rose-300 disabled:opacity-50"
++                    onClick={() => { setPick(null); p.onCloseRes(pickedTable, "Cancelled") }}>{t("Cancel")}</button>
++                </div>
++              </>
++            )}
++            {pickedTable && pickedTable.state !== "reserved" && (
++              <>
++                <div className="flex items-center justify-between">
++                  <h4 className="text-sm font-bold text-zinc-800">{t("Table {n} has {count} bills", { n: pickedTable.table, count: pickedTable.bills })}</h4>
++                  <button type="button" className="text-zinc-400 hover:text-zinc-700" onClick={() => setPick(null)} aria-label={t("Close")}>✕</button>
++                </div>
++                {pickedTable.orders.map((b) => (
++                  <button key={b.order} type="button" onClick={() => { setPick(null); p.onOpenBill(b.order) }}
++                    className={cn("flex w-full items-center justify-between rounded-lg border px-3 py-2 text-sm transition", TILE[b.state])}>
++                    <span className="font-medium">{t(b.label)}</span>
++                    <span className="tabular-nums">{cur()}{fmtAmount(b.order_total)}</span>
++                  </button>
++                ))}
++                <button type="button" onClick={() => { setPick(null); p.onNewTable(pickedTable.table) }}
++                  className="w-full rounded-lg border border-dashed border-zinc-400 px-3 py-2 text-sm text-zinc-600 hover:border-brand-500 hover:text-brand-700">
++                  <Plus className="me-1 inline size-3.5" />{t("New bill on this table")}
++                </button>
++              </>
++            )}
++            {pickedRoom && (
++              <>
++                <div className="flex items-center justify-between">
++                  <h4 className="text-sm font-bold text-zinc-800">{t("Room {n} has {count} bills", { n: roomNo(pickedRoom), count: roomBills(pickedRoom).length })}</h4>
++                  <button type="button" className="text-zinc-400 hover:text-zinc-700" onClick={() => setPick(null)} aria-label={t("Close")}>✕</button>
++                </div>
++                {roomBills(pickedRoom).map((o) => (
++                  <button key={o.name} type="button" onClick={() => { setPick(null); p.onOpenBill(o.name) }}
++                    className="flex w-full items-center justify-between rounded-lg border border-zinc-200 px-3 py-2 text-sm hover:border-brand-400">
++                    <span className="font-medium">{t(o.label)}</span>
++                    <span className="tabular-nums">{cur()}{fmtAmount(o.order_total)}</span>
++                  </button>
++                ))}
++                <button type="button" onClick={() => { setPick(null); p.onRoomOrder(pickedRoom) }}
++                  className="w-full rounded-lg border border-dashed border-zinc-400 px-3 py-2 text-sm text-zinc-600 hover:border-brand-500 hover:text-brand-700">
++                  <Plus className="me-1 inline size-3.5" />{t("New bill for this room")}
++                </button>
++              </>
++            )}
++          </div>
++        </div>
++      )}
++    </div>
++  )
++}
+--- a/frontend/src/screens/POS.tsx
++++ b/frontend/src/screens/POS.tsx
+@@ -7,6 +7,7 @@
+   SlidersHorizontal,
+ } from "lucide-react"
+ import PosSidePanel from "./pos/PosSidePanel"
++import PosFloor from "./pos/PosFloor"
+ import SettleSheet from "./pos/SettleSheet"
+ import OpenBillsPopup from "./pos/OpenBillsPopup"
+ import OrderHistory from "./pos/OrderHistory"
+@@ -53,8 +54,9 @@
+   levy_percent?: number | null
+   levy_taxable?: number | null
+ }
+-interface OpenOrder {
++export interface OpenOrder {
+   name: string
++  room?: string | null
+   label: string
+   status: string
+   order_total: number
+@@ -77,7 +79,7 @@
+   order_total: number
+   state: "running" | "fired" | "ready"
+ }
+-interface TableTile {
++export interface TableTile {
+   table: string
+   seats: number | null
+   area: string | null
+@@ -190,7 +192,7 @@
+ type OrderType = "Dine In" | "Room Service" | "Takeaway" | "Delivery"
+ const ORDER_TYPES: OrderType[] = ["Dine In", "Room Service", "Takeaway", "Delivery"]
+ /** A room with a checked-in guest - the only kind that can take a room charge. */
+-interface InHouseRoom {
++export interface InHouseRoom {
+   room: string; room_number: string; guest_name: string | null; reservation: string
+   /** the check-in's decision; a blocked room cannot take a room charge */
+   room_charges_allowed?: 0 | 1
+@@ -306,6 +308,10 @@
+   const [moreOpen, setMoreOpen] = useState(false)
+   const [billMenuOpen, setBillMenuOpen] = useState(false)
+   const [billsPopupOpen, setBillsPopupOpen] = useState(false)
++  // the Floor (every table and room as a tile) is where the till starts; a tap on a tile leaves it
++  const [floorOpen, setFloorOpen] = useState(true)
++  const [floorMode, setFloorMode] = useState<"tables" | "rooms">("tables")
++  const [tablesLoaded, setTablesLoaded] = useState(false)
+   const navigate = useNavigate()
+   const { floorOn, kioskOn, browserFs, toggleBrowserFs, toggleFocus, exitFloor } =
+     useFloorFullscreen(rootRef)
+@@ -371,7 +377,7 @@
+     if (!outlet) return
+     call<OpenOrder[]>("kamra.pos.open_orders", { outlet }).then(setOpen).catch(() => {})
+     call<{ tables: TableTile[] }>("kamra.pos.table_map", { outlet })
+-      .then((d) => setTables(d.tables)).catch(() => {})
++      .then((d) => { setTables(d.tables); setTablesLoaded(true) }).catch(() => setTablesLoaded(true))
+     call<RecentOrder[]>("kamra.pos.recent_orders", { outlet }).then(setRecent).catch(() => {})
+     setPanelKey((k) => k + 1)
+   }, [outlet])
+@@ -395,6 +401,7 @@
+   }
+   function newOrder(atTable?: string) {
+     setSelected(null); setDetail(null); setRoom(""); setPostRoom(""); resetPanel()
++    setFloorOpen(false)
+     setTable(atTable || ""); setCustomTable(false)
+     setGuests(""); setCustName(""); setCustPhone(""); setCustAddr("")
+     setWaiter("")
+@@ -403,6 +410,24 @@
+     setTablesOpen(false)
+     setMobilePane("menu") // a fresh bill starts at the menu on a phone
+   }
++  /** After a sale, a KOT or a cancel the dine-in and room-service till returns to the Floor,
++   *  where the tile now shows the new state. Takeaway and delivery stay on a clean till. */
++  function backToFloor() {
++    const ot = selected && detail ? detail.order_type : orderType
++    newOrder()
++    if (ot === "Dine In" || ot === "Room Service") { setOrderType(ot); setFloorMode(ot === "Room Service" ? "rooms" : "tables"); setFloorOpen(true) }
++  }
++  /** Floor: a vacant room starts a room-service bill for that room. */
++  function startRoomOrder(r: InHouseRoom) {
++    newOrder(); setOrderType("Room Service"); setRoom(r.room)
++  }
++  /** Floor: a table that was being cleaned is marked clean; the captain stays on the Floor. */
++  async function markClean(tile: TableTile) {
++    await act(async () => {
++      await call("kamra.pos.mark_table_clean", { outlet, table_no: tile.table })
++      loadOpen()
++    })
++  }
+   /** Cart / draft table pick - same rules as the Tables drawer. */
+   function pickCartTable(value: string) {
+     if (value === "__custom__") {
+@@ -432,6 +457,7 @@
+   }
+   async function openTab(name: string, opts?: { popup?: boolean }) {
+     setSelected(name); resetPanel()
++    setFloorOpen(false)
+     setTablesOpen(false)
+     setMobilePane("bill") // an existing bill opens on the bill on a phone
+     if (opts?.popup) setBillsPopupOpen(true)
+@@ -682,17 +708,17 @@
+         if (detail) maybePrintKot(kot, orderLabel(detail), detail.order_type,
+           detail.customer_name, detail.delivery_address, detail.nc_authorized_by)
+         setCart([])
+-        // the till is free now; the bill panel catches up in the background
+-        void reloadDetail().catch(() => {})
++        // the KOT is sent: back to the Floor (the bill stays one tap away on its tile)
++        backToFloor()
+       })
+     } else {
+       if (cart.length === 0) return
+-      await act(async () => { await createBill(true); newOrder() })
++      await act(async () => { await createBill(true); backToFloor() })
+     }
+   }
+   async function hold() { // F5 - park the bill without firing
+     if (selected || cart.length === 0) return
+-    await act(async () => { await createBill(false); newOrder() })
++    await act(async () => { await createBill(false); backToFloor() })
+   }
+   async function proceedToPay() { // F4 - opens the settle overlay
+     setBillMenuOpen(false)
+@@ -715,7 +741,7 @@
+       await ensureUnlocked()
+       await call("kamra.pos.pay_order", { order, mode, ...cardArgs(mode, card?.network, card?.last4) })
+       await sendBill(order)
+-      newOrder()
++      backToFloor()
+     })
+   }
+   /** Close at zero: Deliver posts NC bills / room-service to their homes. */
+@@ -723,7 +749,7 @@
+     if (!selected) return
+     await act(async () => {
+       await call("kamra.pos.deliver_order", { order: selected })
+-      newOrder()
++      backToFloor()
+     })
+   }
+   /** A dine-in guest signs the bill to their room: link the stay, then
+@@ -735,7 +761,7 @@
+       await call("kamra.pos.charge_to_room", { order, room: postRoom })
+       await call("kamra.pos.deliver_order", { order })
+       setPostRoom("")
+-      newOrder()
++      backToFloor()
+     })
+   }
+   /** The Complimentary tender: authorize the NC, then close the bill at zero. */
+@@ -746,7 +772,7 @@
+         order: selected, authorized_by: ncBy, note: ncNote, undo: 0,
+       })
+       await call("kamra.pos.deliver_order", { order: selected })
+-      newOrder()
++      backToFloor()
+     })
+   }
+   /** Bills and KOTs print on different stations. A bill printer set up for
+@@ -826,7 +852,7 @@
+     await act(async () => {
+       await selfApproval(detail?.kitchen_lines ?? 0)
+       await call("kamra.pos.cancel_order", { order: selected, ...a })
+-      newOrder()
++      backToFloor()
+     })
+   }
+   function toggleSplitSel(row: string) {
+@@ -925,6 +951,9 @@
+   const billItemCount = (selected && detail ? detail.items.filter((i) => !i.voided).length : 0)
+     + cart.reduce((s, l) => s + l.qty, 0)
+ 
++  // the Floor is a tablet/desktop screen: phones keep their own Tables / Menu / Bill panes
++  const showFloor = floorOpen
++
+   /* Tables / open bills / recent: drawer on tablet+desktop, own pane on phones.
+      Menu + bill own the main row so items stay visible (POSNext-style). */
+   const tablesPane = (
+@@ -1210,7 +1239,7 @@
+           <UtensilsCrossed className="size-5 text-brand-600" />
+           <span className="hidden sm:inline">{t("Restaurant POS")}</span>
+           <select className={inputCls + " !w-auto font-normal"} value={outlet} onChange={(e) => {
+-            setOutlet(e.target.value); newOrder()
++            setOutlet(e.target.value); newOrder(); setFloorOpen(true); setTablesLoaded(false); setTables([])
+             try { localStorage.setItem(OUTLET_KEY, e.target.value) } catch { /* private mode */ }
+           }}>
+             {outlets.map((o) => <option key={o.name} value={o.name}>{o.outlet_name}</option>)}
+@@ -1218,7 +1247,7 @@
+         </h1>
+         <div className="flex rounded-xl border border-zinc-200 bg-white p-1 shadow-sm">
+           {ORDER_TYPES.map((ot) => (
+-            <button key={ot} onClick={() => { setOrderType(ot); if (selected) newOrder(); }}
++            <button key={ot} onClick={() => { setOrderType(ot); if (selected) newOrder(); setFloorOpen(ot === "Dine In" || ot === "Room Service"); if (ot === "Room Service") setFloorMode("rooms"); else if (ot === "Dine In") setFloorMode("tables") }}
+               className={"rounded-lg px-3 py-1.5 text-sm transition " +
+                 ((selected && detail ? detail.order_type : orderType) === ot
+                   ? "bg-brand-600 font-semibold text-white"
+@@ -1228,9 +1257,9 @@
+           ))}
+         </div>
+         <div className="flex flex-wrap items-center gap-2">
+-          <button type="button" onClick={() => setTablesOpen(true)}
++          <button type="button" onClick={() => setFloorOpen(true)}
+             className="hidden items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-2.5 py-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-50 md:inline-flex">
+-            <LayoutGrid className="size-4" />{t("Tables")}
++            <LayoutGrid className="size-4" />{t("Floor")}
+             {tables.filter((x) => x.state !== "vacant" && x.state !== "cleaning").length > 0 && (
+               <span className="rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                 {tables.filter((x) => x.state !== "vacant" && x.state !== "cleaning").length}
+@@ -1382,7 +1411,7 @@
+         </div>
+       )}
+       {open.length > 0 && (
+-        <div className="shrink-0">
++        <div className={cn("shrink-0", showFloor && "md:hidden")}>
+           <RunningStrip
+             open={open}
+             selected={selected}
+@@ -1392,7 +1421,28 @@
+         </div>
+       )}
+ 
+-      <div className="flex min-h-0 flex-1 items-stretch gap-3">
++      {showFloor && (
++        <div className="hidden min-h-0 flex-1 md:flex">
++          <PosFloor
++            mode={tablesLoaded && tables.length === 0 ? "rooms" : floorMode}
++            onMode={setFloorMode}
++            loaded={tablesLoaded} tables={tables} rooms={rooms} open={open} busy={busy}
++            hasBill={!!selected || cart.length > 0}
++            onBackToBill={() => setFloorOpen(false)}
++            onOpenBill={(n) => void openTab(n)}
++            onNewTable={(tb) => newOrder(tb)}
++            onRoomOrder={startRoomOrder}
++            onSeat={(tl) => void seatReservation(tl)}
++            onCloseRes={(tl, st) => void closeReservation(tl, st)}
++            onClean={(tl) => void markClean(tl)}
++            onTemp={() => { newOrder(); setOrderType("Dine In"); setCustomTable(true) }}
++            onReserve={() => { setReserveOpen(true); setTablesOpen(true) }}
++            refreshRooms={loadRooms}
++          />
++        </div>
++      )}
++
++      <div className={cn("flex min-h-0 flex-1 items-stretch gap-3", showFloor && "md:hidden")}>
+         {/* tables: phone pane only - desktop uses the header drawer */}
+         <div className={cn("min-h-0 w-full flex-col gap-2 overflow-y-auto md:hidden",
+           mobilePane === "tables" ? "flex" : "hidden")}>
