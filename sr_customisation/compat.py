@@ -42,6 +42,11 @@ def check():
 	need(callable(getattr(api, "_can_set_rate", None)), "kamra.api._can_set_rate is gone (rates.py wraps it for group rates)")
 	need("agreed_rate" in _params(pricing.quote), "kamra.pricing.quote lost its agreed_rate parameter")
 	need(callable(getattr(api, "cancellation_outlook", None)), "kamra.api.cancellation_outlook is gone")
+	# runtime_patches.py wraps these two in place
+	need(callable(getattr(api, "_move_price", None)) and "rate_mode" in _params(api._move_price),
+	     "kamra.api._move_price changed (runtime_patches.py keeps the agreed rate on a same-type room move)")
+	from kamra import localization as _loc
+	need(callable(getattr(_loc, "store_id_number", None)), "kamra.localization.store_id_number is gone (runtime_patches.py checks typed ID numbers)")
 	for name in ("room_net_rate", "room_displayed_rate", "quote", "room_gst_rate"):
 		need(callable(getattr(pricing, name, None)), f"kamra.pricing.{name} is gone")
 	need(callable(getattr(folio, "_fnb_gst", None)), "kamra.folio._fnb_gst is gone")

@@ -227,12 +227,13 @@ required_apps = ["kamra"]
 
 # Request Events
 # ----------------
-# before_request = ["sr_customisation.utils.before_request"]
+# in-place rules inside Kamra functions (ID number check, same-type room move keeps the price)
+before_request = ["sr_customisation.runtime_patches.apply"]
+before_job = ["sr_customisation.runtime_patches.apply"]
 # after_request = ["sr_customisation.utils.after_request"]
 
 # Job Events
 # ----------
-# before_job = ["sr_customisation.utils.before_job"]
 # after_job = ["sr_customisation.utils.after_job"]
 
 # User Data Protection
