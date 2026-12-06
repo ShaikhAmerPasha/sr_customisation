@@ -184,9 +184,18 @@ def _address(lines: list[str]) -> tuple[str, str]:
 		pin = re.search(r"\b(\d{6})\b", ln)
 		if pin:
 			break
-	text = ", ".join(parts)
+	text = re.sub(r",(\s*,)+", ",", ", ".join(parts))
 	pin = re.search(r"\b(\d{6})\b", text)
 	return text, pin.group(1) if pin else ""
+
+
+def _city(address: str, pin: str = "") -> str:
+	"""The part before "State - PIN" in "..., City, State - 585101"; empty when the address does not end that way."""
+	parts = [x.strip() for x in (address or "").split(",") if x.strip()]
+	if len(parts) < 3 or not re.search(r"\b\d{6}\b", parts[-1]):
+		return ""
+	city = parts[-2]
+	return city if re.fullmatch(r"[A-Za-z][A-Za-z .'-]{1,40}", city) else ""
 
 
 def _parse_aadhaar(lines: list[str], flat: str) -> dict | None:
@@ -352,6 +361,8 @@ def read_image(property: str, data: str) -> dict:
 		pack = loc.pack_for(property)
 		out["nationality"] = loc.default_nationality(pack) if code == loc.home_country_iso3(pack) else code
 	out.setdefault("nationality", None)
+	if not out.get("city") and out.get("address"):
+		out["city"] = _city(out["address"])
 	out["age"] = _age(out.get("date_of_birth"))
 	out.setdefault("full_name", "")
 	out["warnings"] = _warnings(out)
