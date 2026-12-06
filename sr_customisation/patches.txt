@@ -3,3 +3,4 @@
 [post_model_sync]
 sr_customisation.patches.set_rate_policy_defaults
 sr_customisation.patches.set_security_deposit_zero
+sr_customisation.patches.zero_meal_plan_prices
