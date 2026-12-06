@@ -1,0 +1,88 @@
+--- a/frontend/src/components/GroupBookingDialog.tsx
++++ b/frontend/src/components/GroupBookingDialog.tsx
+@@ -139,6 +139,11 @@
+   const { t } = useT()
+   const today = ymd(new Date())
+   const [options, setOptions] = useState<BookingOptions | null>(null)
++  // SR: a GST number finds the company, or fetches its details so the company can be created here
++  const [gstin, setGstin] = useState("")
++  const [gstBusy, setGstBusy] = useState(false)
++  const [gstMsg, setGstMsg] = useState<{ ok: boolean; text: string } | null>(null)
++  const [gstNew, setGstNew] = useState<{ company_name: string; gstin: string; address_line?: string; city?: string; state?: string; pincode?: string } | null>(null)
+   const [busy, setBusy] = useState(false)
+   const [error, setError] = useState<string | null>(null)
+   const [notice, setNotice] = useState<string | null>(null)
+@@ -237,6 +242,44 @@
+ 
+   const typeName = (rt: string) =>
+     options?.room_types.find((x) => x.name === rt)?.room_type_name ?? rt
++  useEffect(() => {
++    if (gstin.length !== 15) { setGstMsg(null); setGstNew(null); return }
++    let live = true
++    setGstBusy(true)
++    call<{ ok: boolean; error?: string; manual?: number; source?: string; company?: string; details?: { company_name: string; gstin: string; address_line?: string; city?: string; state?: string; pincode?: string } }>(
++      "sr_customisation.gst.lookup", { gstin })
++      .then((r) => {
++        if (!live) return
++        if (r.ok && r.source === "local" && r.company) {
++          setG((x) => ({ ...x, company: r.company as string }))
++          setGstNew(null)
++          setGstMsg({ ok: true, text: t("Found the company: {name}.", { name: r.company as string }) })
++        } else if (r.ok && r.details) {
++          setGstNew(r.details)
++          setGstMsg({ ok: true, text: t("GST number is valid. Check the details and create the company.") })
++        } else {
++          setGstNew(r.manual ? { company_name: "", gstin } : null)
++          setGstMsg({ ok: false, text: r.error ?? t("No details found. Type the company name to create it.") })
++        }
++      })
++      .catch(() => live && setGstMsg({ ok: false, text: t("GST lookup failed.") }))
++      .finally(() => live && setGstBusy(false))
++    return () => { live = false }
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [gstin])
++  async function createCompany() {
++    if (!gstNew) return
++    try {
++      const name = await call<string>("sr_customisation.gst.create_company", { spec: gstNew })
++      setOptions((o) => (o ? { ...o, companies: [...o.companies.filter((c) => c.name !== name), { name, company_name: gstNew.company_name } as BookingOptions["companies"][number]] } : o))
++      setG((x) => ({ ...x, company: name }))
++      setGstNew(null)
++      setGstMsg({ ok: true, text: t("Company created and chosen: {name}.", { name }) })
++    } catch (e) {
++      setGstMsg({ ok: false, text: serverError(e) })
++    }
++  }
++
+   const byMain = g.payer === "main"
+ 
+   const blockedByType: Record<string, number> = {}
+@@ -602,6 +645,28 @@
+                   </select>
+                 </label>
+               )}
++              {!byMain && (
++                <div className="block sm:col-span-2">
++                  <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{t("Or find the company by its GST number")}</span>
++                  <input className={inputCls} value={gstin} maxLength={15} placeholder="29ABCDE1234F1Z5" autoComplete="off"
++                    onChange={(e) => setGstin(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ""))} />
++                  {gstBusy && <p className="mt-1 text-xs text-zinc-500">{t("Checking GST number…")}</p>}
++                  {gstMsg && <p role="status" className={"mt-1 text-xs " + (gstMsg.ok ? "font-medium text-emerald-700" : "text-rose-700")}>{gstMsg.text}</p>}
++                  {gstNew && (
++                    <div className="mt-1 space-y-1 rounded-lg border border-zinc-200 bg-zinc-50 p-2 text-xs">
++                      <input className={inputCls} value={gstNew.company_name} placeholder={t("Company name")}
++                        onChange={(e) => setGstNew({ ...gstNew, company_name: e.target.value })} />
++                      <p className="text-zinc-600">
++                        {[gstNew.address_line, gstNew.city, gstNew.state, gstNew.pincode].filter(Boolean).join(", ") || t("No address returned")}
++                        {gstNew.gstin.length === 15 ? ` · PAN ${gstNew.gstin.slice(2, 12)}` : ""}
++                      </p>
++                      <Button type="button" className="!px-2 !py-1 text-xs" disabled={!gstNew.company_name.trim()} onClick={() => void createCompany()}>
++                        {t("Create this company")}
++                      </Button>
++                    </div>
++                  )}
++                </div>
++              )}
+               <label className="block sm:col-span-2">
+                 <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{byMain ? t("Main guest") : t("Contact name")}</span>
+                 <input className={inputCls} value={g.guest_name} onChange={(e) => setG({ ...g, guest_name: e.target.value })} />
