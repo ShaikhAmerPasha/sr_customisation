@@ -23,6 +23,7 @@ def apply(*_args, **_kwargs):
 		_patch_card_expiry()
 		_patch_room_counts()
 		_patch_youth_ids()
+		_patch_pos_move_sync()
 		_done = True  # only after both patches are in; a failed import is retried on the next request
 
 
@@ -187,3 +188,32 @@ def _patch_youth_ids():
 
 	_ids._sr = True
 	checkin._ids = _ids
+
+
+def _patch_pos_move_sync():
+	"""Sync open POS Orders to the guest's new room after move_reservation."""
+	import frappe
+	from kamra import api as kamra_api
+
+	original = kamra_api.move_reservation
+	if getattr(original, "_sr_pos_sync", False):
+		return
+
+	@frappe.whitelist()
+	def move_reservation(*args, **kwargs):
+		kwargs.pop("cmd", None)
+		res = original(*args, **kwargs)
+		reservation = kwargs.get("reservation") or (args[0] if args else None)
+		new_room = kwargs.get("new_room") or (args[1] if len(args) > 1 else None)
+		if reservation and new_room:
+			open_orders = frappe.get_all(
+				"POS Order",
+				filters={"reservation": reservation, "status": ["not in", ["Settled", "Cancelled", "Void"]]},
+				pluck="name",
+			)
+			for order_name in open_orders:
+				frappe.db.set_value("POS Order", order_name, "room", new_room, update_modified=False)
+		return res
+
+	move_reservation._sr_pos_sync = True
+	kamra_api.move_reservation = move_reservation

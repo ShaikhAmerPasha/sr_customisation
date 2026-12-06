@@ -147,3 +147,16 @@ hr{{border:0;border-top:1px dashed #000;margin:5px 0}} .t td{{font-weight:bold;f
 <tr class=t><td colspan=2>TOTAL</td><td class=r>{m(b.get('grand_total'))}</td></tr></table>
 {('<p class=c>Posted to room ' + esc(str(room)) + '</p>') if room else ''}
 </body></html>"""
+
+
+def sync_pos_order_room(doc, method=None):
+	"""Keep open POS Orders synced to the guest's current room after an in-house room move."""
+	if doc.status != "Checked In" or not doc.room or not doc.has_value_changed("room"):
+		return
+	open_orders = frappe.get_all(
+		"POS Order",
+		filters={"reservation": doc.name, "status": ["not in", ["Settled", "Cancelled", "Void"]]},
+		pluck="name",
+	)
+	for order_name in open_orders:
+		frappe.db.set_value("POS Order", order_name, "room", doc.room, update_modified=False)

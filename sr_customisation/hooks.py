@@ -322,6 +322,7 @@ doc_events = {
 		"before_validate": "sr_customisation.rates.inject_agreed_rate",
 		"validate": ["sr_customisation.rates.apply_complimentary", "sr_customisation.room_ready.validate",
 		             "sr_customisation.rates.keep_youth_within_adults"],
+		"on_update": "sr_customisation.pos_view.sync_pos_order_room",
 		"after_insert": "sr_customisation.rates.add_comment_after_insert",
 	},
 }
