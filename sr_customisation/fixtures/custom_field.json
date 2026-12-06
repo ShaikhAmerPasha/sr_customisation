@@ -414,5 +414,16 @@
   "insert_after": "gst_number",
   "read_only": 1,
   "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Room-sr_dummy",
+  "dt": "Room",
+  "fieldname": "sr_dummy",
+  "fieldtype": "Check",
+  "label": "Not a real room (left out of room counts)",
+  "insert_after": "notes",
+  "default": "0",
+  "module": "SR Customisation"
  }
 ]

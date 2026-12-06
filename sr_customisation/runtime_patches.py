@@ -21,6 +21,7 @@ def apply(*_args, **_kwargs):
 		_patch_id_numbers()
 		_patch_room_move_price()
 		_patch_card_expiry()
+		_patch_room_counts()
 		_done = True  # only after both patches are in; a failed import is retried on the next request
 
 
@@ -131,3 +132,29 @@ def _patch_card_expiry():
 		api.record_advance = walk_in_card(api.record_advance)
 	wrap(api, "add_folio_payment", folio_row)  # whitelisted for any method, as Kamra has it
 	wrap(pos, "pay_order", pos_row, methods=["POST"])
+
+
+def _patch_room_counts():
+	"""Rooms flagged "not a real room" (the dummy rooms used to bill a no-show) are left out of every room count.
+
+	Kamra gets its room totals by counting Room rows, in occupancy, ADR, RevPAR, the dashboards, pricing demand
+	and the capacity guard. A dummy room would make every one of those 14% too low, so a count of rooms skips
+	them. A lookup of one room by name or number is not a count and is left alone.
+	"""
+	import frappe
+	from frappe.database.database import Database
+
+	original = Database.count
+	if getattr(original, "_sr", False):
+		return
+
+	def count(self, dt, filters=None, *a, **kw):
+		if dt == "Room" and (filters is None or isinstance(filters, dict)) and frappe.get_meta("Room").has_field("sr_dummy"):
+			f = dict(filters or {})
+			if not {"sr_dummy", "name", "room_number"} & set(f):
+				f["sr_dummy"] = 0
+				filters = f
+		return original(self, dt, filters, *a, **kw)
+
+	count._sr = True
+	Database.count = count
