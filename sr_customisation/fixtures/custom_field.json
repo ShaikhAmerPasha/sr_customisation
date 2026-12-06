@@ -436,5 +436,16 @@
   "insert_after": "sr_alerts_sent",
   "read_only": 1,
   "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-sr_youth",
+  "dt": "Reservation",
+  "fieldname": "sr_youth",
+  "fieldtype": "Int",
+  "label": "Youth (12-17), counted in adults",
+  "default": "0",
+  "insert_after": "children",
+  "module": "SR Customisation"
  }
 ]

@@ -6,13 +6,13 @@ internal remarks needs the permission that lets staff handle a stay.
 
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import cint, flt
 from kamra.authz import require_perm
 
 _FIELDS = (
 	"agreed_rate", "sr_agreed_rate_typed", "sr_rate_tax_mode", "sr_system_rate", "rate_approved_by",
 	"rate_discount_reason", "gst_number", "internal_remarks", "meal_plan", "sr_discount_percent",
-	"sr_is_comp", "sr_comp_by", "sr_comp_reason", "sr_comp_value",
+	"sr_is_comp", "sr_comp_by", "sr_comp_reason", "sr_comp_value", "sr_youth",
 )
 
 
@@ -42,7 +42,28 @@ def reservation_extras(reservation: str):
 		"complimentary": bool(d.sr_is_comp), "comp_by": d.sr_comp_by, "comp_reason": d.sr_comp_reason,
 		"comp_value": flt(d.sr_comp_value) or None,
 		"bill_address": _bill_address(reservation),
+		"youth": cint(d.sr_youth),  # of the adults Kamra counts: guests aged 12-17
 	}
+
+
+@frappe.whitelist()
+@require_perm("Reservation", "view_stays")
+def youth_of(names: str) -> dict:
+	"""{reservation: youth count} for the stays a screen lists (comma separated, at most 300); stays without youth are left out."""
+	from kamra.crs import assert_property_access
+
+	names = [n for n in (names or "").split(",") if n.strip()][:300]
+	if not names:
+		return {}
+	rows = frappe.get_all("Reservation", filters={"name": ("in", names), "sr_youth": (">", 0)}, fields=["name", "sr_youth", "property"])
+	ok = {}
+	for p in {r.property for r in rows}:
+		try:
+			assert_property_access(p)
+			ok[p] = True
+		except frappe.PermissionError:
+			pass  # a property this user may not see: its stays are left out, the rest still answer
+	return {r.name: cint(r.sr_youth) for r in rows if ok.get(r.property)}
 
 
 @frappe.whitelist(methods=["POST"])

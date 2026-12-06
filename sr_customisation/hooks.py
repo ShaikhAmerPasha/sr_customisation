@@ -320,7 +320,8 @@ doc_events = {
 	"POS Order": {"validate": "sr_customisation.card_expiry.attach"},
 	"Reservation": {
 		"before_validate": "sr_customisation.rates.inject_agreed_rate",
-		"validate": ["sr_customisation.rates.apply_complimentary", "sr_customisation.room_ready.validate"],
+		"validate": ["sr_customisation.rates.apply_complimentary", "sr_customisation.room_ready.validate",
+		             "sr_customisation.rates.keep_youth_within_adults"],
 		"after_insert": "sr_customisation.rates.add_comment_after_insert",
 	},
 }

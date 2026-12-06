@@ -26,7 +26,7 @@ def _can_set_rate_or_flag() -> bool:
 kamra_api._can_set_rate = _can_set_rate_or_flag
 
 _EXTRA = ("agreed_rate", "agreed_rate_tax_mode", "rate_approved_by", "rate_discount_reason", "gst_number",
-	"internal_remarks", "new_company", "complimentary")
+	"internal_remarks", "new_company", "complimentary", "sr_youth")
 
 
 def _approvers(property: str) -> list[str]:
@@ -157,6 +157,8 @@ def _common(extra: dict) -> dict:
 		out["gst_number"] = extra["gst_number"].strip().upper()
 	if (extra.get("internal_remarks") or "").strip():
 		out["internal_remarks"] = extra["internal_remarks"].strip()
+	if cint(extra.get("sr_youth")) > 0:
+		out["sr_youth"] = cint(extra["sr_youth"])
 	return out
 
 
@@ -180,6 +182,13 @@ def inject_agreed_rate(doc, method=None):
 		doc.flags.sr_comment = e["comment"]
 	elif plan["common"]:
 		doc.update(plan["common"])
+
+
+def keep_youth_within_adults(doc, method=None):
+	"""Reservation.validate: youth are some of the adults, so there is always one adult left (a later edit
+	of adults, or a room-type change, can otherwise leave more youth than adults)."""
+	if cint(doc.get("sr_youth")):
+		doc.sr_youth = max(0, min(cint(doc.sr_youth), cint(doc.adults) - 1))
 
 
 def add_comment_after_insert(doc, method=None):
@@ -208,6 +217,9 @@ def _single(kw: dict, enforce: bool):
 	kw.pop("cmd", None)  # Frappe puts the method path in the form dict
 	_finish()
 	extra = {k: kw.pop(k, None) for k in _EXTRA}
+	# Kamra's `adults` counts everyone priced as an adult (18+ and youth 12-17); sr_youth says how many of them are youth
+	if not 0 <= cint(extra.get("sr_youth")) < cint(kw.get("adults") or 2):
+		frappe.throw(_("At least one guest must be an adult (18 or older)."))
 	if enforce:
 		_create_company(extra, kw)
 	if cint(extra.get("complimentary")):
@@ -319,14 +331,22 @@ def create_group_booking(**kw):
 		                          extra.get("agreed_rate_tax_mode")) if agreed > 0 else None)
 	priced = [i for i in infos if i]
 	approver, reason = _enforce(prop, priced, extra) if priced else (None, None)
+	extra.pop("sr_youth", None)  # youth are per room: a `sr_youth` on each row of `rooms`
+	youth = []
+	for spec in rooms:
+		y = cint(spec.pop("sr_youth", 0))  # Kamra's own row does not take it
+		if not 0 <= y < cint(spec.get("adults", 2)):
+			frappe.throw(_("At least one guest in each room must be an adult (18 or older)."))
+		youth.append({"sr_youth": y} if y else {})
 	common = _common(extra)
 	# every room is listed, in the order Kamra books them, so two rooms of one type
 	# cannot swap an agreed rate with a room that has none
 	entries = []
-	for spec, info in zip(rooms, infos, strict=True):
+	for spec, info, y in zip(rooms, infos, youth, strict=True):
 		meal = spec.get("meal_plan") or kw.get("meal_plan")
 		sig = _sig(spec["room_type"], meal, spec.get("adults", 2), spec.get("children", 0))
 		item = _room_values(info, approver, reason, common) if info else {"values": common, "comment": None}
+		item = {**item, "values": {**item["values"], **y}}
 		entries.extend({"sig": sig, **item} for _n in range(int(spec.get("count", 1))))
 	_plan(entries, common)
 	kw["rooms"] = rooms
