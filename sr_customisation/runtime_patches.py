@@ -1,0 +1,189 @@
+"""Two small rules that live inside Kamra's own functions, applied in place when a request starts.
+
+Kamra's functions call each other directly in Python, so an `override_whitelisted_methods` entry (web calls
+only) cannot reach them. Each patch below wraps one Kamra function and keeps the original for everything else.
+`apply()` is safe to call on every request and from any thread: it patches once per process.
+"""
+
+import threading
+
+_lock = threading.Lock()
+_done = False
+
+
+def apply(*_args, **_kwargs):
+	global _done
+	if _done:
+		return
+	with _lock:
+		if _done:
+			return
+		_patch_id_numbers()
+		_patch_room_move_price()
+		_patch_card_expiry()
+		_patch_room_counts()
+		_patch_youth_ids()
+		_done = True  # only after both patches are in; a failed import is retried on the next request
+
+
+def _patch_id_numbers():
+	"""Every place Kamra keeps a typed ID number goes through store_id_number: check it first.
+
+	A PAN is stored as its upper-case form (Kamra stores a PAN as typed). Aadhaar still goes through Kamra's own
+	masking (last 4 digits only). Passport, licence and the rest are left alone.
+	"""
+	from kamra import localization
+
+	original = localization.store_id_number
+	if getattr(original, "_sr", False):
+		return
+
+	def store_id_number(pack, id_type, value):
+		from sr_customisation.id_check import clean
+		checked = clean(id_type, value)
+		stored = original(pack, id_type, checked if checked is not None else value)
+		if stored is None and checked is not None and id_type == "PAN":
+			return checked
+		return stored
+
+	store_id_number._sr = True
+	localization.store_id_number = store_id_number
+
+
+def _patch_room_move_price():
+	"""A same-type room move (assigning a room, swapping rooms) keeps the booking's price.
+
+	Kamra's default for a move is "the destination's rate card", which for a same-type move wipes the agreed
+	(discounted) rate. A move to another type keeps Kamra's behaviour: the new type's rate is quoted first.
+	To put a same-type booking back on the rate card, enter that rate ("Enter a rate").
+	"""
+	from kamra import api
+
+	original = api._move_price
+	if getattr(original, "_sr", False):
+		return
+
+	def _move_price(res, new_type, rate_mode, agreed_rate):
+		same_type = not new_type or new_type == res.room_type
+		if rate_mode == "destination" and same_type and float(res.get("agreed_rate") or 0) > 0:
+			rate_mode = "source"
+		return original(res, new_type, rate_mode, agreed_rate)
+
+	_move_price._sr = True
+	api._move_price = _move_price
+
+
+def _patch_card_expiry():
+	"""Every card payment carries the card's expiry (see card_expiry.py). Wraps the two entry points that take one.
+
+	The wrappers are whitelisted as the originals were, so the web routes keep working; Kamra's own Python callers
+	(the batch of payments, a walk-in's payment, a group settlement) look the function up by name when they run and
+	so reach the wrapper too.
+	"""
+	import functools
+
+	import frappe
+	from kamra import api, pos
+
+	from sr_customisation.card_expiry import hold, release
+
+	def wrap(mod, name, row_of, methods=None):
+		original = getattr(mod, name)
+		if getattr(original, "_sr", False):
+			return
+
+		@frappe.whitelist(methods=methods)
+		@functools.wraps(original)
+		def wrapper(*a, **kw):
+			mode, network, row = row_of(a, kw)
+			hold(mode, network, **row)
+			try:
+				return original(*a, **kw)
+			finally:
+				release()
+
+		wrapper._sr = True
+		setattr(mod, name, wrapper)
+
+	def folio_row(a, kw):
+		g = lambda i, k: kw[k] if k in kw else (a[i] if len(a) > i else None)  # noqa: E731
+		return g(1, "mode"), kw.get("card_network"), {
+			"folio": g(0, "folio"), "reference": kw.get("reference"), "amount": g(2, "amount"),
+			"idempotency_key": kw.get("idempotency_key")}
+
+	def pos_row(a, kw):
+		return (kw["mode"] if "mode" in kw else (a[1] if len(a) > 1 else None)), kw.get("card_network"), {}
+
+	def walk_in_card(original):
+		"""A walk-in that goes on to check-in takes its money through record_advance, and Kamra's walk_in does not hand it
+		the card type or last 4 digits it was given. Take them from the walk-in request so the payment keeps them."""
+		@frappe.whitelist(methods=["POST"])
+		@functools.wraps(original)
+		def record_advance(*a, **kw):
+			fd = frappe.form_dict
+			if not kw.get("card_network") and fd.get("payment_card_network"):
+				kw["card_network"] = fd.get("payment_card_network")
+				kw.setdefault("card_last4", fd.get("payment_card_last4"))
+			return original(*a, **kw)
+
+		record_advance._sr = True
+		return record_advance
+
+	if not getattr(api.record_advance, "_sr", False):
+		api.record_advance = walk_in_card(api.record_advance)
+	wrap(api, "add_folio_payment", folio_row)  # whitelisted for any method, as Kamra has it
+	wrap(pos, "pay_order", pos_row, methods=["POST"])
+
+
+def _patch_room_counts():
+	"""Rooms flagged "not a real room" (the dummy rooms used to bill a no-show) are left out of every room count.
+
+	Kamra gets its room totals by counting Room rows, in occupancy, ADR, RevPAR, the dashboards, pricing demand
+	and the capacity guard. A dummy room would make every one of those 14% too low, so a count of rooms skips
+	them. A lookup of one room by name or number is not a count and is left alone.
+	"""
+	import frappe
+	from frappe.database.database import Database
+
+	original = Database.count
+	if getattr(original, "_sr", False):
+		return
+
+	def count(self, dt, filters=None, *a, **kw):
+		if dt == "Room" and (filters is None or isinstance(filters, dict)) and frappe.get_meta("Room").has_field("sr_dummy"):
+			f = dict(filters or {})
+			if not {"sr_dummy", "name", "room_number"} & set(f):
+				f["sr_dummy"] = 0
+				filters = f
+		return original(self, dt, filters, *a, **kw)
+
+	count._sr = True
+	Database.count = count
+
+
+def _patch_youth_ids():
+	"""Youth (12-17) are not asked for an ID as if they were unnamed adults.
+
+	Kamra counts `adults` and asks for one ID per adult ("1 more adult"). Our `adults` also holds the youth, so the
+	list is worked out with the youth taken off. A youth named with an age under 18 is already exempt in Kamra's
+	own rule; one named without an age is asked for like anyone else.
+	"""
+	from kamra import checkin
+
+	original = checkin._ids
+	if getattr(original, "_sr", False):
+		return
+
+	def _ids(res, guest):
+		youth = int(res.get("sr_youth") or 0)
+		if not youth:
+			return original(res, guest)
+		adults = res.adults
+		res.adults = max(1, int(adults or 0) - youth)
+		try:
+			return original(res, guest)
+		finally:
+			res.adults = adults
+
+	_ids._sr = True
+	checkin._ids = _ids

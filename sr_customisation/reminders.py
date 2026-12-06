@@ -31,6 +31,9 @@ MODULE = {
 	"Concierge": "operations", "Transport": "operations", "Maintenance": "operations", "Security": "operations",
 }
 
+SNOOZE_MINUTES = (5, 10, 15)
+RING_WINDOW_HOURS = 12  # an alarm nobody answered for this long stops ringing (the request stays Open and flagged late)
+
 # stage, minutes from the due time (negative = before)
 STAGES = (("t15", -15), ("t10", -10), ("t0", 0), ("late", 10))
 
@@ -131,3 +134,53 @@ def run(now=None) -> None:
 			frappe.log_error(title=f"Request alert failed: {r.parent}")
 	if rows:
 		frappe.db.commit()
+
+
+@frappe.whitelist()
+@require_perm("Reservation", "follow_instructions")
+def ringing(property: str) -> list[dict]:
+	"""The timed requests that are ringing now: Open, past their due time, not snoozed, on a live stay.
+
+	The desk screen keeps asking; it sounds the alarm while this list is not empty. Stopping (Kamra's own
+	"mark Done") or snoozing takes a request off the list."""
+	from kamra.crs import assert_property_access
+	from kamra.notifications import room_no
+
+	if not (property or "").strip():
+		frappe.throw(_("Property is required."))
+	assert_property_access(property)
+	now = now_datetime()
+	rows = frappe.db.sql(
+		"""select si.name as `row`, si.parent as reservation, si.department, si.instruction, si.sr_kind as kind,
+		          si.sr_due_at as due_at, r.room, r.guest_name
+		   from `tabStay Instruction` si join `tabReservation` r on r.name = si.parent
+		   where si.parenttype = 'Reservation' and si.status = 'Open' and si.sr_due_at is not null
+		     and si.sr_due_at <= %(now)s and si.sr_due_at >= %(since)s
+		     and (si.sr_snooze_until is null or si.sr_snooze_until <= %(now)s)
+		     and r.status in ('Confirmed', 'Checked In') and r.property = %(p)s
+		   order by si.sr_due_at""",
+		{"now": now, "since": now - timedelta(hours=RING_WINDOW_HOURS), "p": property}, as_dict=True)
+	return [{
+		"row": r.row, "reservation": r.reservation, "kind": r.kind or _("Request"), "department": r.department,
+		"instruction": r.instruction if r.instruction and r.instruction != r.kind else "",
+		"room": room_no(r.room) if r.room else "", "guest": r.guest_name or "",
+		"due_at": str(r.due_at)[:16], "minutes_late": int((now - get_datetime(r.due_at)).total_seconds() // 60),
+	} for r in rows]
+
+
+@frappe.whitelist(methods=["POST"])
+@require_perm("Reservation", "follow_instructions")
+def snooze(reservation: str, row: str, minutes: int = 5) -> dict:
+	"""Stop the alarm for a few minutes; it rings again when the time is up unless the request is Done."""
+	minutes = int(minutes)
+	if minutes not in SNOOZE_MINUTES:
+		frappe.throw(_("Snooze for {0} minutes.").format(" or ".join(str(m) for m in SNOOZE_MINUTES)))
+	from kamra.crs import assert_property_access
+
+	assert_property_access(frappe.db.get_value("Reservation", reservation, "property") or "")
+	if not frappe.db.exists("Stay Instruction", {"name": row, "parent": reservation, "parenttype": "Reservation",
+	                                              "status": "Open"}):
+		frappe.throw(_("That request is not open on this stay."))
+	until = now_datetime() + timedelta(minutes=minutes)
+	frappe.db.set_value("Stay Instruction", row, "sr_snooze_until", until, update_modified=False)
+	return {"until": str(until)[:16]}

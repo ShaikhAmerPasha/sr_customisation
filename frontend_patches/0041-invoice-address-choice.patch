@@ -1,0 +1,89 @@
+--- a/frontend/src/screens/FolioView.tsx
++++ b/frontend/src/screens/FolioView.tsx
+@@ -120,6 +120,8 @@
+     total_tax: number
+   }[]
+   bill_to: { name: string; gstin: string | null } | null
++  /** SR: who the invoice is for and which address it shows (the company's or the guest's own) */
++  sr_buyer?: { kind: string; name: string; gstin: string | null; address: string }
+   /** The document's own identity: a bill before settlement is provisional
+    *  and says so; only a closed folio carries an invoice number. */
+   /** What the tax authority requires on the bill - ZATCA's QR code and
+@@ -931,6 +933,13 @@
+               </Fact>
+             )}
+             </>)}
++            {data.sr_buyer?.kind === "Company" && (
++              <Fact label={t("Bill to")}>
++                <b>{data.sr_buyer.name}<br /></b>
++                {data.sr_buyer.address || "-"}
++                {data.sr_buyer.gstin ? <><br />GSTIN: {data.sr_buyer.gstin}</> : null}
++              </Fact>
++            )}
+             {data.guest?.guest_id && (
+               <Fact label={t("Nationality")}>
+                 <EditableNationality
+@@ -949,7 +958,7 @@
+                 />
+               </Fact>
+             )}
+-            {data.guest?.address && (
++            {data.guest?.address && data.sr_buyer?.kind !== "Company" && (
+               <Fact label={t("Address")}>{data.guest.address}</Fact>
+             )}
+           </dl>
+--- a/frontend/src/components/CheckOutDialog.tsx
++++ b/frontend/src/components/CheckOutDialog.tsx
+@@ -315,6 +315,9 @@
+   )
+ }
+ 
++/** SR: which address the invoice shows for the buyer */
++type BillAddr = { kind: string; has_company: boolean; name: string; gstin: string | null; address: string }
++
+ export default function CheckOutDialog(props: {
+   reservation: string
+   /** After a check-out: the desk is done (also called on close once checked out). */
+@@ -328,6 +331,7 @@
+   const { ensureUnlocked } = useCashierAuth()
+   const [ctxRaw, setCtx] = useState<CheckoutContext | null>(null)
+   const [mealIncluded, setMealIncluded] = useState(false)
++  const [billAddr, setBillAddr] = useState<BillAddr | null>(null)
+   const [extras, setExtras] = useState<{ agreed_rate: number | null; tax_mode: string | null; gst_number: string | null; internal_remarks: string } | null>(null)
+   const [openRequests, setOpenRequests] = useState<{ kind: string | null; instruction: string; due_at: string | null; department: string }[]>([])
+   const ctx = useMemo(() => (ctxRaw && mealIncluded ? foldMealCtx(ctxRaw) : ctxRaw), [ctxRaw, mealIncluded])
+@@ -388,7 +392,7 @@
+   useEffect(() => {
+     call<{ agreed_rate: number | null; tax_mode: string | null; meal_included: boolean; gst_number: string | null; internal_remarks: string }>(
+       "sr_customisation.stay_notes.reservation_extras", { reservation: props.reservation })
+-      .then((x) => { setExtras(x); setMealIncluded(Boolean(x.meal_included)) })
++      .then((x) => { setExtras(x); setMealIncluded(Boolean(x.meal_included)); setBillAddr((x as { bill_address?: BillAddr }).bill_address ?? null) })
+       .catch(() => {})
+     call<{ status: string; kind: string | null; instruction: string; due_at: string | null; department: string }[]>(
+       "sr_customisation.reminders.instructions", { reservation: props.reservation })
+@@ -1234,6 +1238,25 @@
+                         : t("No corporate account on this stay - the guest pays the full bill.")}
+                     </p>
+                   )}
++                  {billAddr && (
++                    <div className="mt-2 border-t border-zinc-200/70 pt-2 text-xs">
++                      {billAddr.has_company && <p className="mb-1 font-medium text-zinc-700">{t("Address on the invoice")}</p>}
++                      {billAddr.has_company && (
++                        <div className="mb-1 flex gap-1.5" role="radiogroup" aria-label={t("Address on the invoice")}>
++                          {(["Company", "Guest"] as const).map((k) => (
++                            <button key={k} type="button" role="radio" aria-checked={billAddr.kind === k} disabled={!inHouse && billAddr.kind === k}
++                              onClick={() => void call<BillAddr>("sr_customisation.invoice_address.set_choice", { reservation: props.reservation, choice: k }).then(setBillAddr).catch(() => {})}
++                              className={cn("rounded-md border px-2 py-1 font-medium", billAddr.kind === k ? "border-brand-600 bg-brand-50 text-brand-700" : "border-zinc-200 bg-white text-zinc-600")}>
++                              {k === "Company" ? t("Company's address") : t("Guest's address")}
++                            </button>
++                          ))}
++                        </div>
++                      )}
++                      <p className={billAddr.address ? "text-zinc-600" : "font-medium text-amber-700"}>
++                        {billAddr.address || t("No address on file for this one. Add it at check-in or choose the other address.")}
++                      </p>
++                    </div>
++                  )}
+                 </Section>
+               )}
+               {inHouse && (changingCompany ? (

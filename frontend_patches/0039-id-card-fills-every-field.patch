@@ -1,0 +1,154 @@
+--- a/frontend/src/components/SrCheckIn.tsx
++++ b/frontend/src/components/SrCheckIn.tsx
+@@ -18,6 +18,7 @@
+ import TillCard from "./TillCard"
+ import type { Flow } from "./CheckInDialog"
+ import { idProblem } from "../lib/srIdCheck"
++import { nameScore } from "./SrIdCamera"
+ 
+ /* Single-page check-in (sr_customisation). Same server calls as Kamra's
+    step-by-step check-in, but every field sits on one screen: room, guest and
+@@ -94,7 +95,12 @@
+   const [dirty, setDirty] = useState(false)
+   const dirtyRef = useRef(false)
+   dirtyRef.current = dirty
+-  const [scanned, setScanned] = useState<import("./IdScan").IdRead | null>(null)
++  // what the ID card gave besides the number: shown in fields the desk can correct, and saved with them
++  const [idFill, setIdFill] = useState({ date_of_birth: "", gender: "", id_expiry_date: "", address_line: "", city: "" })
++  const [addrTouched, setAddrTouched] = useState(false)
++  const addrTouchedRef = useRef(false)
++  addrTouchedRef.current = addrTouched
++  const [cardName, setCardName] = useState<string | null>(null)
+   const [payer, setPayer] = useState("")
+   const [room, setRoom] = useState("")
+   const [upgrade, setUpgrade] = useState(false)
+@@ -113,6 +119,7 @@
+       setFlow(f)
+       setError(null)
+       // keep what the desk typed or a scan filled in, until it is saved
++      setIdFill((g) => (g.address_line || addrTouchedRef.current) ? g : { ...g, address_line: f.guest.address ?? "" })
+       setDetails((d) => dirtyRef.current ? d : ({
+         phone: f.guest.phone ?? "",
+         email: f.guest.email ?? "",
+@@ -185,16 +192,48 @@
+     : []
+ 
+   /** The desk confirmed whose card it is: fill that guest and attach the photo to them. */
++  /** A card read for the main guest fills every field it carries, not only the number. */
++  function applyMainRead(read: ScanRead) {
++    setDetails((d) => ({
++      ...d,
++      id_type: read.id_type || d.id_type,
++      id_number: read.id_number || d.id_number,
++      nationality: read.nationality ?? d.nationality,
++    }))
++    const addr = [read.address, read.pincode && !(read.address ?? "").includes(read.pincode) ? read.pincode : ""].filter(Boolean).join(" - ")
++      .replace(/\s*,(\s*,)+/g, ",").replace(/\s+/g, " ").trim()
++    setIdFill((g) => ({
++      date_of_birth: read.date_of_birth || g.date_of_birth,
++      gender: ({ M: "Male", F: "Female", MALE: "Male", FEMALE: "Female" } as Record<string, string>)[(read.gender ?? "").toUpperCase()] ?? (read.gender || g.gender),
++      id_expiry_date: read.id_expiry_date || g.id_expiry_date,
++      address_line: addr || g.address_line,
++      city: read.city || g.city,
++    }))
++    if (addr || read.city) setAddrTouched(true)
++    setCardName(read.full_name || null)
++    setDirty(true)
++  }
++  const setFill = (k: keyof typeof idFill, v: string) => {
++    setIdFill((g) => ({ ...g, [k]: v }))
++    if (k === "address_line" || k === "city") setAddrTouched(true)
++    setDirty(true)
++  }
++  async function useCardName() {
++    if (!cardName) return
++    setBusy(true)
++    try {
++      await call("sr_customisation.id_fill.use_card_name", { reservation: props.reservation, full_name: cardName })
++      await load()
++    } catch (e) {
++      setError(serverError(e))
++    } finally {
++      setBusy(false)
++    }
++  }
++
+   async function assignScan(read: ScanRead, image: string, key: ScanGuest["key"]) {
+     if (key === "main") {
+-      setDetails((d) => ({
+-        ...d,
+-        id_type: read.id_type || d.id_type,
+-        id_number: read.id_number || d.id_number,
+-        nationality: read.nationality ?? d.nationality,
+-      }))
+-      setScanned(read)
+-      setDirty(true)
++      applyMainRead(read)
+       await call("kamra.api.upload_id_document", { reservation: props.reservation, data: image })
+       await load()
+     } else {
+@@ -215,11 +254,10 @@
+           nationality: details.nationality,
+           id_type: details.id_type || undefined,
+           id_number: details.id_number || undefined,
+-          date_of_birth: scanned?.date_of_birth ?? undefined,
+-          gender: scanned?.gender ?? undefined,
+-          id_expiry_date: scanned?.id_expiry_date ?? undefined,
+-          address_line: scanned?.address || undefined,
+-          city: scanned?.city || undefined,
++          date_of_birth: idFill.date_of_birth || undefined,
++          gender: idFill.gender || undefined,
++          id_expiry_date: idFill.id_expiry_date || undefined,
++          ...(addrTouched ? { address_line: idFill.address_line || undefined, city: idFill.city || undefined } : {}),
+           visa_type: details.visa_type,
+           visa_number: details.visa_number,
+           visa_expiry_date: details.visa_expiry_date || undefined,
+@@ -459,6 +497,30 @@
+                     />
+                   </div>
+                 </div>
++                <div className="mt-2 grid grid-cols-2 gap-2 border-t border-zinc-100 pt-2 md:grid-cols-4">
++                  <Field label="Date of birth"><input className={inputCls} type="date" value={idFill.date_of_birth} onChange={(e) => setFill("date_of_birth", e.target.value)} /></Field>
++                  <Field label="Gender">
++                    <select className={inputCls} value={idFill.gender} onChange={(e) => setFill("gender", e.target.value)}>
++                      <option value="">{t("Choose…")}</option>
++                      {["Male", "Female", "Other"].map((g) => <option key={g} value={g}>{t(g)}</option>)}
++                    </select>
++                  </Field>
++                  <Field label="ID valid until"><input className={inputCls} type="date" value={idFill.id_expiry_date} onChange={(e) => setFill("id_expiry_date", e.target.value)} /></Field>
++                  <Field label="City"><input className={inputCls} value={idFill.city} onChange={(e) => setFill("city", e.target.value)} /></Field>
++                  <Field className="col-span-2 md:col-span-4" label="Address"><input className={inputCls} value={idFill.address_line} onChange={(e) => setFill("address_line", e.target.value)} /></Field>
++                  {cardName && (
++                    <p className="col-span-2 text-xs md:col-span-4">
++                      {nameScore(cardName, flow.guest.full_name) >= 0.75
++                        ? <span className="font-medium text-emerald-700">{t("The name on the ID matches the booking: {name}.", { name: cardName })}</span>
++                        : (
++                          <span className="font-medium text-amber-800">
++                            {t("Name on the ID: {card}. Booked as: {booked}.", { card: cardName, booked: flow.guest.full_name })}{" "}
++                            <button type="button" className="underline" disabled={busy} onClick={() => void useCardName()}>{t("Use the ID name")}</button>
++                          </span>
++                        )}
++                    </p>
++                  )}
++                </div>
+                 {(isForeign(details.nationality, flow.guest.home_nationality) || !!flow.guest.visa_type) && (
+                   <div className="mt-2 grid grid-cols-3 gap-2 border-t border-zinc-100 pt-2">
+                     <Field label="Visa type">
+@@ -498,16 +560,7 @@
+                     idTypes={flow.vocabulary.id_types}
+                     onChanged={load}
+                     feed={feed}
+-                    onMainRead={(read) => {
+-                      setDetails((d) => ({
+-                        ...d,
+-                        id_type: read.id_type || d.id_type,
+-                        id_number: read.id_number || d.id_number,
+-                        nationality: read.nationality ?? d.nationality,
+-                      }))
+-                      setScanned(read)
+-                      setDirty(true)
+-                    }}
++                    onMainRead={applyMainRead}
+                   />
+                 </div>
+               </details>

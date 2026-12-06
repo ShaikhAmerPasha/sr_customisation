@@ -1,0 +1,73 @@
+diff --git a/frontend/src/components/PostRoomCharge.tsx b/frontend/src/components/PostRoomCharge.tsx
+new file mode 100644
+index 0000000..2e5ffee
+--- /dev/null
++++ b/frontend/src/components/PostRoomCharge.tsx
+@@ -0,0 +1,45 @@
++import { useState } from "react"
++import { Receipt } from "lucide-react"
++import { call } from "../lib/api"
++import { serverError } from "../lib/resource"
++import { useT } from "../lib/i18n"
++import { fmtMoney } from "../lib/money"
++import { Button } from "./ui/button"
++
++/* SR: put tonight's room charge on the folio now, before night audit. Posting twice is safe: it says it was already there. */
++export default function PostRoomCharge(props: { reservation: string; disabled?: boolean; onDone: () => void }) {
++  const { t } = useT()
++  const [busy, setBusy] = useState(false)
++  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
++
++  async function post() {
++    setBusy(true)
++    setMsg(null)
++    try {
++      const r = await call<{ night: string; posted: boolean; balance: number }>("sr_customisation.post_charge.post_room_charge_now", { reservation: props.reservation })
++      setMsg({
++        ok: true,
++        text: r.posted
++          ? t("Room charge for {night} is on the folio. Balance {balance}.", { night: r.night, balance: fmtMoney(r.balance) })
++          : t("The room charge for {night} was already on the folio.", { night: r.night }),
++      })
++      props.onDone()
++    } catch (e) {
++      setMsg({ ok: false, text: serverError(e) })
++    } finally {
++      setBusy(false)
++    }
++  }
++
++  return (
++    <>
++      <Button variant="outline" disabled={busy || props.disabled} onClick={() => void post()}
++        title={t("Put tonight's room charge on the folio now, before night audit")}>
++        <Receipt className="size-4" />{t("Post room charge now")}
++      </Button>
++      {msg && (
++        <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "w-full text-xs text-emerald-800" : "w-full text-xs text-rose-700"}>{msg.text}</p>
++      )}
++    </>
++  )
++}
+diff --git a/frontend/src/screens/ReservationDetail.tsx b/frontend/src/screens/ReservationDetail.tsx
+index c0c5bd4..d16db11 100644
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -29,6 +29,7 @@ import {
+ } from "../lib/api"
+ import { IdDocumentField } from "../components/IdDocumentField"
+ import { serverError, updateResource, type Row } from "../lib/resource"
++import PostRoomCharge from "../components/PostRoomCharge"
+ import { Badge } from "../components/ui/badge"
+ import { Button } from "../components/ui/button"
+ import CancelPanel from "../components/CancelPanel"
+@@ -381,6 +382,9 @@ export default function ReservationDetail({
+           <Button disabled={busy} onClick={() => setCheckingOut(true)}>
+             <LogOut className="size-4" />{translate(" Check out")}</Button>
+         )}
++        {d.actions.can_check_out && (
++          <PostRoomCharge reservation={name} disabled={busy} onDone={() => { refresh(); reload() }} />
++        )}
+         {d.actions.can_reinstate && (
+           <ReinstatePanel reservation={name} onDone={(w) => { setReinstated(w); refresh(); reload() }} />
+         )}

@@ -1,0 +1,252 @@
+diff --git a/frontend/src/components/BookingDialog.tsx b/frontend/src/components/BookingDialog.tsx
+index f407da4..f2af158 100644
+--- a/frontend/src/components/BookingDialog.tsx
++++ b/frontend/src/components/BookingDialog.tsx
+@@ -51,2 +51,3 @@ interface ExtraRoom {
+   adults: number
++  youth: number // of adults: guests aged 12-17
+   children: number
+@@ -233,2 +234,3 @@ export function BookingDialog(props: {
+     children: props.initial.children ?? 0,
++    youth: 0, // of `adults`: youth 12-17 are priced and counted as adults
+     meal_plan: "",
+@@ -905,2 +907,3 @@ export function BookingDialog(props: {
+             meal_plan: form.meal_plan || undefined,
++            sr_youth: form.youth || undefined,
+             agreed_rate: agreedNum > 0 ? agreedNum : undefined,
+@@ -913,2 +916,3 @@ export function BookingDialog(props: {
+             meal_plan: r.meal_plan || undefined,
++            sr_youth: r.youth || undefined,
+             agreed_rate: Number(r.agreed) > 0 ? Number(r.agreed) : undefined,
+@@ -1018,2 +1022,3 @@ export function BookingDialog(props: {
+         ...remarksArgs,
++        ...youthArgs,
+         ...newCoArgs,
+@@ -1079,2 +1084,3 @@ export function BookingDialog(props: {
+         ...remarksArgs,
++        ...youthArgs,
+         ...newCoArgs,
+@@ -1150,2 +1156,4 @@ export function BookingDialog(props: {
+   const remarksArgs = remarks.trim() ? { internal_remarks: remarks.trim() } : {}
++  const youth = form.youth
++  const youthArgs = form.youth > 0 && moreRooms.length === 0 ? { sr_youth: form.youth } : {}
+   const newCoArgs =
+@@ -1706,2 +1714,3 @@ export function BookingDialog(props: {
+                         adults: clampGuests(f.adults, 1, sleeps(rt, "adults")),
++                        youth: Math.min(f.youth, Math.max(0, clampGuests(f.adults, 1, sleeps(rt, "adults")) - 1)),
+                         children: clampGuests(
+@@ -1796,3 +1805,3 @@ export function BookingDialog(props: {
+ 
+-                <div className={"grid grid-cols-2 items-end gap-2 " + (dayUse ? "sm:grid-cols-7" : "sm:grid-cols-6")}>
++                <div className={"grid grid-cols-2 items-end gap-2 " + (dayUse ? "sm:grid-cols-8" : "sm:grid-cols-7")}>
+                 <div>
+@@ -1916,3 +1925,3 @@ export function BookingDialog(props: {
+                   )}
+-                  <Field label={t("Adults")}>
++                  <Field label={t("Adults (18+)")}>
+                     <input
+@@ -1920,14 +1929,28 @@ export function BookingDialog(props: {
+                       min={1}
+-                      max={adultsCap || undefined}
++                      max={adultsCap ? adultsCap - youth : undefined}
+                       className={inputCls}
+-                      value={form.adults}
+-                      onChange={(e) =>
+-                        set(
+-                          "adults",
+-                          clampGuests(Number(e.target.value), 1, adultsCap),
+-                        )
+-                      }
++                      value={form.adults - youth}
++                      onChange={(e) => {
++                        const total = clampGuests(Number(e.target.value) + youth, 1 + youth, adultsCap)
++                        setForm((f) => ({ ...f, adults: total, youth: Math.min(f.youth, total - 1) }))
++                      }}
+                     />
+                   </Field>
+-                  <Field label={t("Children")}>
++                  <Field label={t("Youth (12–17)")}>
++                    <input
++                      type="number"
++                      min={0}
++                      max={adultsCap ? Math.max(0, adultsCap - (form.adults - youth)) : undefined}
++                      title={adultsCap ? t("This room sleeps {n} adults in all, youth included", { n: adultsCap }) : undefined}
++                      className={inputCls}
++                      value={youth}
++                      onChange={(e) => {
++                        // never at the cost of the adults already typed: the room's limit caps the youth
++                        const base = form.adults - youth
++                        const y = Math.min(Math.max(0, Math.floor(Number(e.target.value) || 0)), adultsCap ? Math.max(0, adultsCap - base) : 1e6)
++                        setForm((f) => ({ ...f, youth: y, adults: base + y }))
++                      }}
++                    />
++                  </Field>
++                  <Field label={t("Children (0–11)")}>
+                     <input
+@@ -2264,5 +2287,5 @@ export function BookingDialog(props: {
+                   <div className="overflow-x-auto rounded-md border border-zinc-200">
+-                    <div className="grid min-w-[640px] grid-cols-[22px_minmax(130px,2fr)_minmax(110px,1.3fr)_48px_48px_minmax(80px,1fr)_minmax(96px,1fr)_84px_26px] items-center gap-1.5 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-500">
++                    <div className="grid min-w-[690px] grid-cols-[22px_minmax(130px,2fr)_minmax(110px,1.3fr)_48px_48px_48px_minmax(80px,1fr)_minmax(96px,1fr)_84px_26px] items-center gap-1.5 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-500">
+                       <span>#</span><span>{t("Room type")}</span><span>{t("Meal plan")}</span><span>{t("Qty")}</span>
+-                      <span>{t("Adults")}</span><span>{t("System rate")}</span><span>{t("Agreed rate")}</span><span>{t("vs system")}</span><span />
++                      <span>{t("Adults")}</span><span>{t("Youth")}</span><span>{t("System rate")}</span><span>{t("Agreed rate")}</span><span>{t("vs system")}</span><span />
+                     </div>
+@@ -2276,3 +2299,3 @@ export function BookingDialog(props: {
+                       return (
+-                        <div key={i} className="grid min-w-[640px] grid-cols-[22px_minmax(130px,2fr)_minmax(110px,1.3fr)_48px_48px_minmax(80px,1fr)_minmax(96px,1fr)_84px_26px] items-center gap-1.5 border-t border-zinc-200 px-2 py-1">
++                        <div key={i} className="grid min-w-[690px] grid-cols-[22px_minmax(130px,2fr)_minmax(110px,1.3fr)_48px_48px_48px_minmax(80px,1fr)_minmax(96px,1fr)_84px_26px] items-center gap-1.5 border-t border-zinc-200 px-2 py-1">
+                           <span className="text-xs text-zinc-400">{i + 2}</span>
+@@ -2307,7 +2330,19 @@ export function BookingDialog(props: {
+                           <input
+-                            type="number" min={1} max={sleeps(rt, "adults") || undefined}
++                            type="number" min={1} max={sleeps(rt, "adults") ? sleeps(rt, "adults") - r.youth : undefined}
+                             aria-label={translate("Room {v0} adults", { v0: String(i + 2) })}
+                             className={inputCls}
+-                            value={r.adults}
+-                            onChange={(e) => upd({ adults: clampGuests(Number(e.target.value), 1, sleeps(rt, "adults")) })}
++                            value={r.adults - r.youth}
++                            onChange={(e) => upd({ adults: clampGuests(Number(e.target.value) + r.youth, 1 + r.youth, sleeps(rt, "adults")) })}
++                          />
++                          <input
++                            type="number" min={0}
++                            aria-label={translate("Room {v0} youth", { v0: String(i + 2) })}
++                            className={inputCls}
++                            value={r.youth}
++                            onChange={(e) => {
++                              const base = r.adults - r.youth
++                              const cap = sleeps(rt, "adults")
++                              const y = Math.min(Math.max(0, Math.floor(Number(e.target.value) || 0)), cap ? Math.max(0, cap - base) : 1e6)
++                              upd({ youth: y, adults: base + y })
++                            }}
+                           />
+@@ -2357,2 +2392,3 @@ export function BookingDialog(props: {
+                         adults: 2,
++                        youth: 0,
+                         children: 0,
+diff --git a/frontend/src/components/SrCheckIn.tsx b/frontend/src/components/SrCheckIn.tsx
+index bf86911..8b0bc52 100644
+--- a/frontend/src/components/SrCheckIn.tsx
++++ b/frontend/src/components/SrCheckIn.tsx
+@@ -4,2 +4,3 @@ import { amendStayPreview, call, type RepricePreview } from "../lib/api"
+ import { serverError } from "../lib/resource"
++import { useYouth } from "../lib/youth"
+ import { toFullPath } from "../lib/routing"
+@@ -166,2 +167,3 @@ export default function SrCheckIn(props: {
+   const r = flow?.reservation
++  const youthN = useYouth(r ? [r.name] : [])[r?.name ?? ""] || 0
+   const assigned = flow?.room.room ?? null
+@@ -305,3 +307,3 @@ export default function SrCheckIn(props: {
+   const description = r
+-    ? `${r.name} · ${flow?.room.room_type_name ?? ""} · ${r.check_in_date} → ${r.check_out_date} · ${tn(r.adults, "{n} adult", "{n} adults")}${r.children ? ` + ${r.children}` : ""}`
++    ? `${r.name} · ${flow?.room.room_type_name ?? ""} · ${r.check_in_date} → ${r.check_out_date} · ${tn(Math.max(0, r.adults - youthN), "{n} adult", "{n} adults")}${youthN ? ` + ${youthN} youth` : ""}${r.children ? ` + ${r.children}` : ""}`
+     : undefined
+diff --git a/frontend/src/lib/youth.ts b/frontend/src/lib/youth.ts
+new file mode 100644
+index 0000000..305da17
+--- /dev/null
++++ b/frontend/src/lib/youth.ts
+@@ -0,0 +1,18 @@
++import { useEffect, useState } from "react"
++import { call } from "./api"
++
++/** Guests aged 12-17 per stay, for the stays on screen. They are counted inside `adults` (priced and
++ * housed as adults); this says how many of those adults are youth. Stays with none are left out. */
++export function useYouth(names: string[]): Record<string, number> {
++  const key = [...new Set(names)].slice(0, 300).join(",")
++  const [map, setMap] = useState<Record<string, number>>({})
++  useEffect(() => {
++    if (!key) { setMap({}); return }
++    let live = true
++    call<Record<string, number>>("sr_customisation.stay_notes.youth_of", { names: key })
++      .then((m) => { if (live) setMap(m) })
++      .catch(() => {})
++    return () => { live = false }
++  }, [key])
++  return map
++}
+diff --git a/frontend/src/screens/InHouse.tsx b/frontend/src/screens/InHouse.tsx
+index d85f1bf..fb41c81 100644
+--- a/frontend/src/screens/InHouse.tsx
++++ b/frontend/src/screens/InHouse.tsx
+@@ -15,2 +15,3 @@ import { cur, fmtAmount } from "../lib/money"
+ import { serverError } from "../lib/resource"
++import { useYouth } from "../lib/youth"
+ import { useT, t as translate, uiDateLocale } from "../lib/i18n"
+@@ -109,2 +110,3 @@ export default function InHouse() {
+   const shown = rows[tab]
++  const youth = useYouth(shown.map((r) => r.name))
+ 
+@@ -231,3 +233,4 @@ export default function InHouse() {
+                           <div className="text-xs text-zinc-500">
+-                            {t("{n} ad", { n: row.adults })}
++                            {t("{n} ad", { n: Math.max(0, row.adults - (youth[row.name] || 0)) })}
++                            {youth[row.name] ? translate(" + {v0} youth", { v0: String(youth[row.name]) }) : ""}
+                             {row.children ? translate(" + {v0} ch", { v0: String(row.children) }) : ""}
+diff --git a/frontend/src/screens/RegistrationCard.tsx b/frontend/src/screens/RegistrationCard.tsx
+index 83c20ff..3447edc 100644
+--- a/frontend/src/screens/RegistrationCard.tsx
++++ b/frontend/src/screens/RegistrationCard.tsx
+@@ -9,2 +9,3 @@ import { chargesTax, cur, locale, taxLabel, useLocale, fmtAmount } from "../lib/
+ import { serverError } from "../lib/resource"
++import { useYouth } from "../lib/youth"
+ import { useT, t as translate, useUILanguage } from "../lib/i18n"
+@@ -546,2 +547,3 @@ export default function RegistrationCard() {
+   useEffect(load, [load])
++  const youthN = useYouth(d ? [d.reservation.name] : [])[d?.reservation.name ?? ""] || 0
+ 
+@@ -716,3 +718,4 @@ export default function RegistrationCard() {
+                 value={
+-                  tn(r.adults, "{n} adult", "{n} adults") +
++                  tn(Math.max(0, r.adults - youthN), "{n} adult", "{n} adults") +
++                  (youthN ? ` + ${youthN} ${t("youth")}` : "") +
+                   (r.children ? ` + ${t("{n} child", { n: r.children })}` : "")
+diff --git a/frontend/src/screens/ReservationDetail.tsx b/frontend/src/screens/ReservationDetail.tsx
+index 6200c61..333cca2 100644
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -214,5 +214,6 @@ export default function ReservationDetail({
+   const [srAgreed, setSrAgreed] = useState(false)
++  const [srYouth, setSrYouth] = useState(0) // of d.adults: guests aged 12-17
+   useEffect(() => {
+-    call<{ agreed_rate: number | null }>("sr_customisation.stay_notes.reservation_extras", { reservation: String(row.name) })
+-      .then((x) => setSrAgreed(Boolean(x.agreed_rate)))
++    call<{ agreed_rate: number | null; youth: number }>("sr_customisation.stay_notes.reservation_extras", { reservation: String(row.name) })
++      .then((x) => { setSrAgreed(Boolean(x.agreed_rate)); setSrYouth(x.youth || 0) })
+       .catch(() => {})
+@@ -568,5 +569,5 @@ export default function ReservationDetail({
+               label={translate("Guests")}
+-              value={`${tn(d.adults, "{n} adult", "{n} adults")}${
+-                d.children ? ` · ${d.children} child` : ""
+-              }`}
++              value={`${tn(Math.max(0, d.adults - srYouth), "{n} adult", "{n} adults")}${
++                srYouth ? ` · ${srYouth} ${translate("youth")}` : ""
++              }${d.children ? ` · ${d.children} child` : ""}`}
+             />
+diff --git a/frontend/src/screens/Today.tsx b/frontend/src/screens/Today.tsx
+index 0a128ee..849a183 100644
+--- a/frontend/src/screens/Today.tsx
++++ b/frontend/src/screens/Today.tsx
+@@ -42,2 +42,3 @@ import BookingRequests from "../components/BookingRequests"
+ import { serverError } from "../lib/resource"
++import { useYouth } from "../lib/youth"
+ import { cur, fmtAmount } from "../lib/money"
+@@ -244,2 +245,3 @@ function ReservationList(props: {
+ }) {
++  const youth = useYouth(props.rows.map((r) => r.name))
+   const { t, tn } = useT()
+@@ -274,3 +276,4 @@ function ReservationList(props: {
+               · {tn(row.nights, "{n} night", "{n} nights")} ·{" "}
+-              {t("{n} ad", { n: row.adults })}
++              {t("{n} ad", { n: Math.max(0, row.adults - (youth[row.name] || 0)) })}
++              {youth[row.name] ? translate(" + {v0} youth", { v0: String(youth[row.name]) }) : ""}
+               {row.children ? translate(" + {v0} ch", { v0: String(row.children) }) : ""}
+@@ -470,2 +473,3 @@ function InHouseTable({
+ }) {
++  const youth = useYouth(rows.map((r) => r.name))
+   const { t, tn } = useT()
+@@ -562,3 +566,4 @@ function InHouseTable({
+                   {tn(row.nights, "{n} night", "{n} nights")} ·{" "}
+-                  {tn(row.adults, "{n} adult", "{n} adults")}
++                  {tn(Math.max(0, row.adults - (youth[row.name] || 0)), "{n} adult", "{n} adults")}
++                  {youth[row.name] ? ` + ${youth[row.name]} ${translate("youth")}` : ""}
+                 </td>

@@ -227,12 +227,13 @@ required_apps = ["kamra"]
 
 # Request Events
 # ----------------
-# before_request = ["sr_customisation.utils.before_request"]
+# in-place rules inside Kamra functions (ID number check, same-type room move keeps the price)
+before_request = ["sr_customisation.runtime_patches.apply"]
+before_job = ["sr_customisation.runtime_patches.apply"]
 # after_request = ["sr_customisation.utils.after_request"]
 
 # Job Events
 # ----------
-# before_job = ["sr_customisation.utils.before_job"]
 # after_job = ["sr_customisation.utils.after_job"]
 
 # User Data Protection
@@ -298,6 +299,8 @@ override_whitelisted_methods = {
 	"kamra.api.create_group_with_rooming_list": "sr_customisation.rates.create_group_with_rooming_list",
 	# tape chart bars carry the booking details for the hover card
 	"kamra.api.tape_chart": "sr_customisation.tape.tape_chart",
+	# a dirty room is marked so the room list cannot offer it
+	"kamra.api.movable_rooms": "sr_customisation.room_ready.movable_rooms",
 	# the bill shows no separate meal price when the agreed rate includes the meal
 	"kamra.api.folio_invoice": "sr_customisation.folio_view.folio_invoice",
 	"kamra.api.checkout_context": "sr_customisation.folio_view.checkout_context",
@@ -313,9 +316,12 @@ override_whitelisted_methods = {
 
 doc_events = {
 	"Corporate Account": {"validate": "sr_customisation.gst.corporate_validate"},
+	"Folio": {"validate": "sr_customisation.card_expiry.attach_folio"},
+	"POS Order": {"validate": "sr_customisation.card_expiry.attach"},
 	"Reservation": {
 		"before_validate": "sr_customisation.rates.inject_agreed_rate",
-		"validate": "sr_customisation.rates.apply_complimentary",
+		"validate": ["sr_customisation.rates.apply_complimentary", "sr_customisation.room_ready.validate",
+		             "sr_customisation.rates.keep_youth_within_adults"],
 		"after_insert": "sr_customisation.rates.add_comment_after_insert",
 	},
 }

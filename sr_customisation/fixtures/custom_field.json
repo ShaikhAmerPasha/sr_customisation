@@ -380,5 +380,72 @@
   "label": "Complimentary reason",
   "insert_after": "sr_comp_by",
   "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Folio Payment-sr_card_expiry",
+  "dt": "Folio Payment",
+  "fieldname": "sr_card_expiry",
+  "fieldtype": "Data",
+  "label": "Card expiry (MM/YY)",
+  "insert_after": "card_last4",
+  "read_only": 1,
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "POS Order-sr_card_expiry",
+  "dt": "POS Order",
+  "fieldname": "sr_card_expiry",
+  "fieldtype": "Data",
+  "label": "Card expiry (MM/YY)",
+  "insert_after": "card_last4",
+  "read_only": 1,
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-sr_bill_address",
+  "dt": "Reservation",
+  "fieldname": "sr_bill_address",
+  "fieldtype": "Select",
+  "label": "Invoice address",
+  "options": "\nCompany\nGuest",
+  "insert_after": "gst_number",
+  "read_only": 1,
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Room-sr_dummy",
+  "dt": "Room",
+  "fieldname": "sr_dummy",
+  "fieldtype": "Check",
+  "label": "Not a real room (left out of room counts)",
+  "insert_after": "notes",
+  "default": "0",
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Stay Instruction-sr_snooze_until",
+  "dt": "Stay Instruction",
+  "fieldname": "sr_snooze_until",
+  "fieldtype": "Datetime",
+  "label": "Snoozed until",
+  "insert_after": "sr_alerts_sent",
+  "read_only": 1,
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-sr_youth",
+  "dt": "Reservation",
+  "fieldname": "sr_youth",
+  "fieldtype": "Int",
+  "label": "Youth (12-17), counted in adults",
+  "default": "0",
+  "insert_after": "children",
+  "module": "SR Customisation"
  }
 ]

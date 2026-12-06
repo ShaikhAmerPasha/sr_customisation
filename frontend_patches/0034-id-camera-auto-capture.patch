@@ -1,0 +1,152 @@
+--- a/frontend/src/components/SrIdCamera.tsx
++++ b/frontend/src/components/SrIdCamera.tsx
+@@ -67,23 +67,44 @@
+   return { x: (vw - w) / 2, y: (vh - h) / 2, w, h }
+ }
+ 
+-function analyse(img: ImageData, prev: Uint8ClampedArray | null, roi: { x0: number; y0: number; x1: number; y1: number }) {
++/** The guide box of one video frame as plain brightness numbers (every second pixel). */
++function crop(img: ImageData, roi: { x0: number; y0: number; x1: number; y1: number }): Float32Array {
+   const { data, width: w, height: h } = img
+-  const g = new Uint8ClampedArray(w * h)
+-  for (let i = 0; i < g.length; i++) g[i] = (data[4 * i] * 77 + data[4 * i + 1] * 150 + data[4 * i + 2] * 29) >> 8
+-  let edges = 0, n = 0, diff = 0
+-  for (let y = Math.max(1, Math.floor(h * roi.y0)); y < Math.min(h - 1, Math.floor(h * roi.y1)); y++) {
+-    for (let x = Math.max(1, Math.floor(w * roi.x0)); x < Math.min(w - 1, Math.floor(w * roi.x1)); x++) {
+-      const i = y * w + x
+-      if (Math.abs(g[i + 1] - g[i - 1]) + Math.abs(g[i + w] - g[i - w]) > 48) edges++
+-      if (prev) diff += Math.abs(g[i] - prev[i])
+-      n++
++  const out: number[] = []
++  for (let y = Math.floor(h * roi.y0); y < Math.floor(h * roi.y1); y += 2) {
++    for (let x = Math.floor(w * roi.x0); x < Math.floor(w * roi.x1); x += 2) {
++      const i = 4 * (y * w + x)
++      out.push((data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8)
+     }
+   }
+-  return { edge: edges / n, diff: prev ? diff / n : 99, g }
++  return Float32Array.from(out)
+ }
+ 
+-export const SR_SCAN_TUNING = { present: 0.06, empty: 0.035, still: 4, frames: 5 }
++/** How different two looks at the guide box are (0 = the same). Overall brightness is ignored, so a
++ *  camera that re-adjusts its exposure does not count as movement. */
++function distance(a: Float32Array, b: Float32Array): number {
++  if (a.length !== b.length || a.length === 0) return 99
++  let ma = 0, mb = 0
++  for (let i = 0; i < a.length; i++) { ma += a[i]; mb += b[i] }
++  ma /= a.length; mb /= a.length
++  let t = 0
++  for (let i = 0; i < a.length; i++) t += Math.abs(a[i] - ma - (b[i] - mb))
++  return t / a.length
++}
++
++/** A card is "there" when the guide box looks different from the EMPTY scene the camera learned
++ *  (a busy room never looks empty by edge count, but it looks the same as itself). Measured on a
++ *  desk webcam: empty scene about 3, a card in the box about 10-12, a held-still card moves about 2-3
++ *  between looks. */
++export const SR_SCAN_TUNING = {
++  present: 7, // different from the empty scene by this much: something is in the box
++  away: 5, // back under this: the box is empty again
++  still: 5, // moved less than this since the last look: held still
++  frames: 4, // this many still looks in a row (a look is 250 ms) take the photo
++  calm: 6, // this many still looks with nothing in the box: that is the empty scene
++  retryMs: 3000, // a card that could not be read is tried again after this
++  nextMs: 20000, // a card that was read: the next one is accepted after this at the latest
++}
+ 
+ async function downscale(file: File): Promise<string> {
+   const bmp = await createImageBitmap(file)
+@@ -111,7 +132,11 @@
+   const stream = useRef<MediaStream | null>(null)
+   const phase = useRef<"ready" | "reading" | "idle">("ready")
+   const stable = useRef(0)
+-  const prev = useRef<Uint8ClampedArray | null>(null)
++  const prev = useRef<Float32Array | null>(null) // the last look at the guide box
++  const empty = useRef<Float32Array | null>(null) // the guide box with no card in it
++  const calm = useRef(0)
++  const noText = useRef(0) // reads in a row that found no text at all
++  const rearmAt = useRef(0) // when a finished read may be followed by another, card still there or not
+   const nextId = useRef(1)
+   const seen = useRef<Map<string, string>>(new Map())
+   const [status, setStatus] = useState(t("Starting the camera…"))
+@@ -138,6 +163,7 @@
+     setBusy(true)
+     setError(null)
+     setStatus(t("Reading the card…"))
++    let read_ok = false
+     try {
+       const read = await call<ScanRead>("sr_customisation.id_reader.read_id_image", {
+         property: getCurrentProperty(), image,
+@@ -146,15 +172,23 @@
+       if (dup) {
+         setError(t("This card was already scanned for {name}.", { name: dup }))
+       } else {
++        read_ok = true
++        noText.current = 0
+         setPending((p) => [...p, { id: nextId.current++, read, image, pick: guessKey(read) }])
+       }
+     } catch (e) {
+-      setError(serverError(e))
++      const msg = serverError(e)
++      setError(msg)
++      // no text twice in a row: whatever sits in the box is not a card, so treat it as the empty scene
++      noText.current = /no text/i.test(msg) ? noText.current + 1 : 0
++      if (noText.current >= 2 && prev.current) { empty.current = prev.current; noText.current = 0 }
+     } finally {
+       setBusy(false)
+-      phase.current = "idle" // wait until the card is taken away before looking again
++      phase.current = "idle"
+       stable.current = 0
+-      setStatus(t("Take the card away, then show the next one."))
++      // a card that was read: wait for it to be taken away; one that was not: look again soon
++      rearmAt.current = Date.now() + (read_ok ? SR_SCAN_TUNING.nextMs : SR_SCAN_TUNING.retryMs)
++      setStatus(read_ok ? t("Take the card away, then show the next one.") : t("Hold the card flat and steady."))
+     }
+   }, [guessKey, t])
+ 
+@@ -243,22 +277,39 @@
+           if (!ctx) return
+           ctx.drawImage(vv, 0, 0, c.width, c.height)
+           const gb = guide(vv.videoWidth, vv.videoHeight)
+-          const a = analyse(ctx.getImageData(0, 0, c.width, c.height), prev.current, {
++          const look = crop(ctx.getImageData(0, 0, c.width, c.height), {
+             x0: gb.x / vv.videoWidth, y0: gb.y / vv.videoHeight,
+             x1: (gb.x + gb.w) / vv.videoWidth, y1: (gb.y + gb.h) / vv.videoHeight,
+           })
+-          prev.current = a.g
+           const T = SR_SCAN_TUNING
++          const moved = prev.current ? distance(look, prev.current) : 99
++          prev.current = look
++          if (!empty.current) {
++            // learn what the box looks like with nothing in it: a few still looks in a row
++            calm.current = moved < T.still ? calm.current + 1 : 0
++            if (calm.current >= T.calm) { empty.current = look; calm.current = 0 }
++            return
++          }
++          const off = distance(look, empty.current) // how far this look is from the empty scene
+           if (phase.current === "idle") {
+-            if (a.edge < T.empty) { phase.current = "ready"; setStatus(t("Put the card inside the white box.")) }
++            if (off < T.away || Date.now() >= rearmAt.current) {
++              phase.current = "ready"
++              stable.current = 0
++              setStatus(t("Put the card inside the white box."))
++            }
+           } else if (phase.current === "ready") {
+-            if (a.edge > T.present && a.diff < T.still) {
++            if (off < T.away && moved < T.still) {
++              // still empty: follow slow changes in the light
++              const e = empty.current
++              empty.current = Float32Array.from(e, (x, i) => x * 0.8 + look[i] * 0.2)
++            }
++            if (off > T.present && moved < T.still) {
+               stable.current++
+               setStatus(t("Hold still…"))
+               if (stable.current >= T.frames) { stable.current = 0; void capture() }
+             } else {
+               stable.current = 0
+-              setStatus(t("Put the card inside the white box."))
++              setStatus(off > T.present ? t("Hold the card steady.") : t("Put the card inside the white box."))
+             }
+           }
+         }, 250)

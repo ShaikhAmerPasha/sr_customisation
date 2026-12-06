@@ -1,0 +1,45 @@
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -83,6 +83,7 @@
+ const KitchenPrinters = lazy(() => import("./screens/KitchenPrinters"))
+ const Today = lazy(() => import("./screens/Today"))
+ const ConfiguredScreen = lazy(() => import("./screens/ConfiguredScreen"))
++const ReservationRoute = lazy(() => import("./screens/ReservationRoute"))
+ const CalendarView = lazy(() =>
+   import("./components/CalendarView").then((m) => ({ default: m.CalendarView })),
+ )
+@@ -224,6 +225,10 @@
+             path="reservations"
+             element={<ConfiguredScreen config="reservationsConfig" />}
+           />
++          <Route
++            path="reservations/:name"
++            element={<ReservationRoute list={<ConfiguredScreen config="reservationsConfig" />} />}
++          />
+           <Route path="grc/:name" element={<RegistrationCard />} />
+           <Route path="group-quote/:name" element={<GroupQuotation />} />
+           <Route path="cancelled/:name" element={<CancellationLetter />} />
+--- /dev/null
++++ b/frontend/src/screens/ReservationRoute.tsx
+@@ -0,0 +1,21 @@
++import { useNavigate, useParams } from "react-router-dom"
++import { Sheet } from "../components/ui/sheet"
++import ReservationDetail from "./ReservationDetail"
++
++/** SR: /reservations/RES-… opens that stay. Kamra links here from the Today room menu (Extend stay) but has no such
++ *  page, so the link ended on "Page not found". The reservations list stays underneath; closing the panel returns
++ *  to it. */
++export default function ReservationRoute({ list }: { list: React.ReactNode }) {
++  const { name = "" } = useParams()
++  const navigate = useNavigate()
++  // closing goes back to where the link was clicked (Today, night audit...); a pasted link goes to the list
++  const close = () => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate("/reservations", { replace: true }))
++  return (
++    <>
++      {list}
++      <Sheet wide title={name} onClose={close}>
++        <ReservationDetail row={{ name }} reload={() => undefined} onClose={close} />
++      </Sheet>
++    </>
++  )
++}

@@ -1,0 +1,110 @@
+--- /dev/null
++++ b/frontend/src/lib/srIdCheck.ts
+@@ -0,0 +1,39 @@
++/* SR: a typed Aadhaar or PAN must be valid before it is saved. The server checks the same rules (sr_customisation
++   id_check.py); this shows the problem next to the field instead of after the save. A masked value (••••1234) was
++   checked when it was first stored, so it passes. */
++
++const D = [
++  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5], [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
++  [3, 4, 0, 1, 2, 8, 9, 5, 6, 7], [4, 0, 1, 2, 3, 9, 5, 6, 7, 8], [5, 9, 8, 7, 6, 0, 4, 3, 2, 1],
++  [6, 5, 9, 8, 7, 1, 0, 4, 3, 2], [7, 6, 5, 9, 8, 2, 1, 0, 4, 3], [8, 7, 6, 5, 9, 3, 2, 1, 0, 4],
++  [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
++]
++const P = [
++  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 5, 7, 6, 2, 8, 3, 0, 9, 4], [5, 8, 0, 3, 7, 9, 6, 1, 4, 2],
++  [8, 9, 1, 6, 0, 4, 3, 5, 2, 7], [9, 4, 5, 3, 1, 2, 6, 8, 7, 0], [4, 2, 8, 6, 5, 7, 3, 9, 0, 1],
++  [2, 7, 9, 3, 8, 0, 6, 4, 1, 5], [7, 0, 4, 6, 9, 1, 3, 2, 5, 8],
++]
++
++function verhoeff(digits: string): boolean {
++  let c = 0
++  const rev = digits.split("").reverse()
++  for (let i = 0; i < rev.length; i++) c = D[c][P[i % 8][Number(rev[i])]]
++  return c === 0
++}
++
++/** What is wrong with a typed ID number, or null when it is fine (or not an Aadhaar/PAN, or still empty). */
++export function idProblem(idType: string, value: string): string | null {
++  const v = (value || "").trim()
++  if (!v || v.includes("•") || v.includes("*")) return null
++  if (idType === "Aadhaar") {
++    const d = v.replace(/[\s-]/g, "")
++    if (!/^[2-9]\d{11}$/.test(d)) return "An Aadhaar number has 12 digits and does not start with 0 or 1."
++    if (!verhoeff(d)) return "This Aadhaar number is not valid: its check digit does not match."
++    return null
++  }
++  if (idType === "PAN") {
++    const p = v.toUpperCase()
++    if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(p) || !"PCHFATBLJG".includes(p[3])) return "A PAN looks like ABCPE1234F (the 4th letter is the holder type)."
++  }
++  return null
++}
+--- a/frontend/src/components/SrCheckIn.tsx
++++ b/frontend/src/components/SrCheckIn.tsx
+@@ -17,6 +17,7 @@
+ import RoomChangeDialog from "./RoomChangeDialog"
+ import TillCard from "./TillCard"
+ import type { Flow } from "./CheckInDialog"
++import { idProblem } from "../lib/srIdCheck"
+ 
+ /* Single-page check-in (sr_customisation). Same server calls as Kamra's
+    step-by-step check-in, but every field sits on one screen: room, guest and
+@@ -158,6 +159,7 @@
+   const inHouse = r?.status === "Checked In"
+   const detailsOnly = inHouse || !!props.saveOnly
+   const roomMissing = !detailsOnly && !!flow && !chosenRoom && !flow.room.entire_place
++  const idBad = idProblem(details.id_type, details.id_number)
+   const set = (k: keyof typeof details, v: string) => {
+     setDetails((d) => ({ ...d, [k]: v }))
+     setDirty(true)
+@@ -323,7 +325,7 @@
+           {error && <p className="min-w-0 flex-1 text-sm text-rose-700" role="alert">{error}</p>}
+           <Button
+             className={cn("px-6", !error && "ms-auto")}
+-            disabled={busy || !flow || roomMissing || (!!earlyTo && !early)}
++            disabled={busy || !flow || roomMissing || !!idBad || (!!earlyTo && !early)}
+             onClick={checkIn}
+           >
+             {busy
+@@ -431,7 +433,8 @@
+                     </select>
+                   </Field>
+                   <Field className="col-span-2" label={flow.guest.id_number ? "New ID number (leave empty to keep)" : "ID number"}>
+-                    <input className={inputCls} autoComplete="off" value={details.id_number} placeholder={flow.guest.id_number ?? ""} onChange={(e) => set("id_number", e.target.value)} />
++                    <input className={inputCls} autoComplete="off" value={details.id_number} placeholder={flow.guest.id_number ?? ""} onChange={(e) => set("id_number", e.target.value)} aria-invalid={!!idBad} />
++                    {idBad && <p role="alert" className="mt-1 text-xs font-medium text-rose-700">{t(idBad)}</p>}
+                   </Field>
+                   <div className="col-span-2 self-end">
+                     <IdDocumentField
+--- a/frontend/src/components/CheckInGuests.tsx
++++ b/frontend/src/components/CheckInGuests.tsx
+@@ -17,6 +17,7 @@
+ import CameraCapture from "./CameraCapture"
+ import IdScan, { type IdRead } from "./IdScan"
+ import ChangeGuestDialog from "./ChangeGuestDialog"
++import { idProblem } from "../lib/srIdCheck"
+ 
+ export interface GuestOccupant {
+   row: string
+@@ -284,7 +285,11 @@
+                   {idTypes.map((x) => <option key={x} value={x}>{translate(x)}</option>)}
+                 </select>
+                 <input className={inputCls} placeholder={t("ID number")} value={d.id_number} autoComplete="off"
++                  aria-invalid={!!idProblem(d.id_type, d.id_number)}
+                   onChange={(e) => set(i, { id_number: e.target.value })} />
++                {idProblem(d.id_type, d.id_number) && (
++                  <p role="alert" className="col-span-2 text-xs font-medium text-rose-700">{t(idProblem(d.id_type, d.id_number) ?? "")}</p>
++                )}
+                 <input className={cn(inputCls, "col-span-2")} placeholder={t("Nationality")} value={d.nationality}
+                   onChange={(e) => set(i, { nationality: e.target.value })} />
+               </>
+@@ -304,7 +309,7 @@
+           {t("Add a guest")}
+         </Button>
+         {rows.length > 0 && (
+-          <Button type="button" disabled={busy || !dirty} onClick={() => void busyDo(save)}>
++          <Button type="button" disabled={busy || !dirty || rows.some((r) => !!idProblem(r.id_type, r.id_number))} onClick={() => void busyDo(save)}>
+             {busy && <Loader2 className="size-4 animate-spin" />}{t("Save guests")}
+           </Button>
+         )}

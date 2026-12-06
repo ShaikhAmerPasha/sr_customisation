@@ -1,0 +1,365 @@
+--- a/frontend/src/AppShell.tsx
++++ b/frontend/src/AppShell.tsx
+@@ -51,6 +51,8 @@
+ import { useKiosk } from "./lib/kiosk"
+ import { getSiteInfo, versionLabel } from "./lib/siteInfo"
+ import AlertSettings from "./components/AlertSettings"
++import TopNav from "./components/TopNav"
++import { useNavLayout } from "./lib/srNav"
+ import NotificationHost from "./components/NotificationHost"
+ import NotificationBell from "./components/NotificationBell"
+ import CashierPinDialog from "./components/CashierPinDialog"
+@@ -416,6 +418,8 @@
+   // co-branding: the hotel's name and logo on top, Kamra PMS kept beneath
+   const [brand, setBrand] = useState<{ name: string | null; logo: string | null }>({ name: null, logo: null })
+   const [navOpen, setNavOpen] = useState(false)
++  // the menu across the top (a site-wide choice in Settings); small screens keep the slide-out menu
++  const topBar = useNavLayout() === "horizontal"
+ 
+   useEffect(() => {
+     getSiteInfo().then((info) => {
+@@ -691,7 +695,7 @@
+       {!kiosk && !demoMode && <UpdateNag />}
+       {!kiosk && !demoMode && <SetupNag />}
+       <div className="flex min-h-0 flex-1">
+-      {!kiosk && (
++      {!kiosk && !topBar && (
+       <aside className="hidden w-56 shrink-0 flex-col border-r border-zinc-200 bg-white px-3 py-5 sm:sticky sm:top-0 sm:flex sm:h-screen sm:overflow-y-auto sm:overscroll-contain">
+         <div className="mb-5">{navBrand}</div>
+         {navAppLabel}
+@@ -702,7 +706,7 @@
+ 
+       {/* Phone: same nav as the sticky aside, in a left drawer (aside is sm+ only). */}
+       {!kiosk && navOpen && (
+-        <div className="fixed inset-0 z-50 sm:hidden" role="dialog" aria-modal="true" aria-label={t("Navigation")}>
++        <div className={cn("fixed inset-0 z-50", topBar ? "lg:hidden" : "sm:hidden")} role="dialog" aria-modal="true" aria-label={t("Navigation")}>
+           <div
+             className="absolute inset-0 bg-black/55 backdrop-blur-[4px] animate-fade-in"
+             onClick={() => setNavOpen(false)}
+@@ -732,7 +736,7 @@
+         <header className="sticky top-0 z-40 flex min-w-0 items-center gap-2 border-b border-zinc-200 bg-white/90 px-4 py-2.5 backdrop-blur">
+           <button
+             type="button"
+-            className="grid size-8 shrink-0 place-items-center rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 sm:hidden"
++            className={cn("grid size-8 shrink-0 place-items-center rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800", topBar ? "lg:hidden" : "sm:hidden")}
+             aria-label={t("Open menu")}
+             title={t("Open menu")}
+             aria-expanded={navOpen}
+@@ -740,7 +744,9 @@
+           >
+             <Menu className="size-5" strokeWidth={1.75} aria-hidden />
+           </button>
+-          <AppSwitcher apps={apps} current={currentApp ?? apps[0]} />
++          <div className={topBar ? "lg:hidden" : undefined}>
++            <AppSwitcher apps={apps} current={currentApp ?? apps[0]} />
++          </div>
+           {properties.length > 1 ? (
+             <select
+               className="min-w-0 max-w-[40vw] truncate rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-sm font-medium focus:outline-2 focus:outline-brand-600 lg:max-w-xs"
+@@ -794,6 +800,10 @@
+           </div>
+         </header>
+         )}
++        {!kiosk && topBar && (
++          <TopNav apps={apps} currentId={currentApp?.id} itemVisible={(item) => itemVisible(item, roles, can)}
++            brand={navBrand} version={build} />
++        )}
+ 
+         <main
+           key={property}
+--- a/frontend/src/components/AlertSettings.tsx
++++ b/frontend/src/components/AlertSettings.tsx
+@@ -28,9 +28,9 @@
+   )
+ }
+ 
+-export default function AlertSettings() {
++export default function AlertSettings({ defaultOpen = false }: { defaultOpen?: boolean }) {
+   const { t } = useT()
+-  const [open, setOpen] = useState(false)
++  const [open, setOpen] = useState(defaultOpen)
+   const [notify] = usePref("notify")
+   return (
+     <div className="px-1">
+--- /dev/null
++++ b/frontend/src/components/TopNav.tsx
+@@ -0,0 +1,128 @@
++import { useEffect, useRef, useState, type ReactNode } from "react"
++import { NavLink, useLocation } from "react-router-dom"
++import { ChevronDown } from "lucide-react"
++import { cn } from "../lib/utils"
++import { useT } from "../lib/i18n"
++import type { AppDef, AppNavItem } from "../lib/apps"
++import AlertSettings from "./AlertSettings"
++
++/** The menu across the top (a site choice in Settings). Each app is a tab; its pages drop down.
++ *  The same apps, pages and permissions as the side menu: this only lays them out sideways.
++ *  Below the large breakpoint the shell keeps Kamra's slide-out menu instead. */
++export default function TopNav({ apps, currentId, itemVisible, brand, version }: {
++  apps: AppDef[]
++  currentId?: string
++  itemVisible: (item: AppNavItem) => boolean
++  brand: ReactNode
++  version?: string | null
++}) {
++  const { t } = useT()
++  const [open, setOpen] = useState<string | null>(null)
++  const [alerts, setAlerts] = useState(false)
++  const ref = useRef<HTMLDivElement>(null)
++  const hovered = useRef<string | null>(null) // a tab the pointer opened: its click must keep it open
++  const loc = useLocation()
++
++  useEffect(() => { setOpen(null); setAlerts(false) }, [loc.pathname])
++  useEffect(() => {
++    if (!open && !alerts) return
++    const down = (e: MouseEvent) => {
++      if (ref.current && !ref.current.contains(e.target as Node)) { setOpen(null); setAlerts(false) }
++    }
++    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(null); setAlerts(false) } }
++    window.addEventListener("mousedown", down)
++    window.addEventListener("keydown", key)
++    return () => { window.removeEventListener("mousedown", down); window.removeEventListener("keydown", key) }
++  }, [open, alerts])
++
++  /** The app's pages in the side menu's own sections (Cashier / Billing / Books). */
++  function sections(app: AppDef) {
++    const out: { label?: string; items: AppNavItem[] }[] = []
++    for (const item of app.items.filter(itemVisible)) {
++      const last = out[out.length - 1]
++      if (last && last.label === item.group) last.items.push(item)
++      else out.push({ label: item.group, items: [item] })
++    }
++    return out
++  }
++
++  const link = (app: AppDef, item: AppNavItem) => {
++    const base = "flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium"
++    return item.href ? (
++      <a key={item.href} href={item.href} target="_blank" rel="noreferrer"
++        className={cn(base, "text-zinc-700 hover:bg-zinc-100")}>
++        <item.icon className="size-4 shrink-0 text-zinc-400" aria-hidden />{t(item.label)}
++      </a>
++    ) : (
++      <NavLink key={item.to} to={item.to!} end={item.to === "/"} state={{ app: app.id }}
++        className={({ isActive }) => cn(base, isActive && app.id === currentId ? "bg-brand-50 text-brand-700" : "text-zinc-700 hover:bg-zinc-100")}>
++        <item.icon className="size-4 shrink-0 text-zinc-400" aria-hidden />{t(item.label)}
++        {item.featured && <span className="ms-1 rounded-full bg-brand-100 px-1.5 text-[10px] font-semibold uppercase text-brand-700">{t("AI")}</span>}
++      </NavLink>
++    )
++  }
++
++  return (
++    <div ref={ref} className="sticky top-[61px] z-30 hidden items-center gap-0.5 border-b border-zinc-200 bg-white px-4 lg:flex">
++      <div className="me-3 py-1.5">{brand}</div>
++      <nav className="flex items-center gap-0.5" aria-label={t("Navigation")}>
++        {apps.map((app, i) => {
++          const secs = sections(app)
++          const n = secs.reduce((s, x) => s + x.items.length, 0)
++          if (n === 0) return null
++          const isOpen = open === app.id
++          const cols = secs.length > 1 ? secs.length : n > 10 ? 2 : 1
++          return (
++            <div key={app.id} className="relative">
++              <button type="button"
++                onClick={() => {
++                  if (hovered.current === app.id) { hovered.current = null; return }
++                  setOpen(isOpen ? null : app.id)
++                }}
++                onMouseEnter={() => { if (open && open !== app.id) { hovered.current = app.id; setOpen(app.id) } }}
++                onMouseLeave={() => { if (hovered.current === app.id) hovered.current = null }}
++                aria-expanded={isOpen} aria-haspopup="true"
++                className={cn("flex items-center gap-1 whitespace-nowrap border-b-2 px-2.5 py-3 text-sm font-medium transition-colors hover:bg-zinc-50",
++                  app.id === currentId ? "border-brand-600 text-brand-700" : "border-transparent text-zinc-700")}>
++                {t(app.name)}
++                <ChevronDown className={cn("size-3 opacity-60 transition-transform", isOpen && "rotate-180")} aria-hidden />
++              </button>
++              {isOpen && (
++                <div className={cn("absolute top-full z-40 rounded-xl border border-zinc-200 bg-white p-2 shadow-lg ring-1 ring-black/5",
++                  i >= apps.length - 3 ? "right-0" : "left-0")}>
++                  {secs.length > 1 ? (
++                    <div className="grid gap-x-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(12rem, 1fr))` }}>
++                      {secs.map((s, k) => (
++                        <div key={k}>
++                          {s.label && <div className="px-2.5 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">{t(s.label)}</div>}
++                          {s.items.map((it) => link(app, it))}
++                        </div>
++                      ))}
++                    </div>
++                  ) : (
++                    // one long list reads down each column, like the side menu
++                    <div className="grid grid-flow-col gap-x-3"
++                      style={{ gridTemplateRows: `repeat(${Math.ceil(n / cols)}, auto)`, gridTemplateColumns: `repeat(${cols}, minmax(12rem, 1fr))` }}>
++                      {secs[0].items.map((it) => link(app, it))}
++                    </div>
++                  )}
++                </div>
++              )}
++            </div>
++          )
++        })}
++      </nav>
++      <span className="flex-1" />
++      <div className="relative">
++        <button type="button" onClick={() => setAlerts((v) => !v)} aria-expanded={alerts}
++          className="rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800">
++          {t("Alerts and sound")}
++        </button>
++        {alerts && (
++          <div className="absolute right-0 top-full z-40 mt-1 w-72"><AlertSettings defaultOpen /></div>
++        )}
++      </div>
++      {version && <span className="ms-2 text-[11px] text-zinc-400" title={t("The Kamra version this site is running")}>v{version}</span>}
++    </div>
++  )
++}
+--- /dev/null
++++ b/frontend/src/lib/srNav.ts
+@@ -0,0 +1,45 @@
++import { useEffect, useState } from "react"
++import { call } from "./api"
++
++/** Where the menu sits for the whole site: down the side (Kamra's own) or across the top.
++ *  The server holds the choice; this device remembers the last answer so the menu does not
++ *  flicker while the page loads. */
++export type NavLayout = "vertical" | "horizontal"
++interface NavAnswer { layout: NavLayout; can_change: 0 | 1 }
++
++const KEY = "sr:nav-layout"
++const EVT = "sr:nav-layout"
++
++function remembered(): NavLayout {
++  try { return localStorage.getItem(KEY) === "horizontal" ? "horizontal" : "vertical" } catch { return "vertical" }
++}
++function remember(layout: NavLayout) {
++  try { localStorage.setItem(KEY, layout) } catch { /* private mode: the server's answer still applies */ }
++  window.dispatchEvent(new CustomEvent<NavLayout>(EVT, { detail: layout }))
++}
++
++export async function fetchNavLayout(): Promise<NavAnswer> {
++  const a = await call<NavAnswer>("sr_customisation.nav_layout.get")
++  remember(a.layout)
++  return a
++}
++export async function saveNavLayout(layout: NavLayout): Promise<NavAnswer> {
++  const a = await call<NavAnswer>("sr_customisation.nav_layout.set_layout", { layout })
++  remember(a.layout)
++  return a
++}
++
++/** The site's layout. Re-asks the server when the tab gets focus, so a change made on another
++ *  screen reaches this one without a reload. */
++export function useNavLayout(): NavLayout {
++  const [layout, setLayout] = useState<NavLayout>(remembered)
++  useEffect(() => {
++    const on = (e: Event) => setLayout((e as CustomEvent<NavLayout>).detail)
++    const ask = () => { fetchNavLayout().catch(() => { /* keep what we have */ }) }
++    window.addEventListener(EVT, on)
++    window.addEventListener("focus", ask)
++    ask()
++    return () => { window.removeEventListener(EVT, on); window.removeEventListener("focus", ask) }
++  }, [])
++  return layout
++}
+--- /dev/null
++++ b/frontend/src/screens/settings/MenuLayoutCard.tsx
+@@ -0,0 +1,76 @@
++import { useEffect, useState } from "react"
++import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card"
++import { Switch } from "../../components/ui/switch"
++import { useT } from "../../lib/i18n"
++import { serverError } from "../../lib/resource"
++import { fetchNavLayout, saveNavLayout, type NavLayout } from "../../lib/srNav"
++
++/** Settings -> Appearance: put the menu across the top instead of down the side. One choice for
++ *  the whole hotel, so only a Hotel Admin can change it; everyone else sees what it is set to. */
++export default function MenuLayoutCard() {
++  const { t } = useT()
++  const [layout, setLayout] = useState<NavLayout>("vertical")
++  const [canChange, setCanChange] = useState(false)
++  const [busy, setBusy] = useState(false)
++  const [note, setNote] = useState<string | null>(null)
++  const [error, setError] = useState<string | null>(null)
++
++  useEffect(() => {
++    fetchNavLayout().then((a) => { setLayout(a.layout); setCanChange(!!a.can_change) }).catch(() => {})
++  }, [])
++
++  async function toggle() {
++    const next: NavLayout = layout === "horizontal" ? "vertical" : "horizontal"
++    setBusy(true); setError(null); setNote(null)
++    try {
++      const a = await saveNavLayout(next)
++      setLayout(a.layout)
++      setNote(a.layout === "horizontal" ? t("Saved. Everyone now sees the menu across the top.") : t("Saved. Everyone now sees the menu down the side."))
++    } catch (e) {
++      setError(serverError(e))
++    } finally {
++      setBusy(false)
++    }
++  }
++
++  const thumb = (on: boolean, top: boolean, label: string) => (
++    <div className={"flex-1 rounded-lg border p-2 " + (on ? "border-brand-600 bg-brand-50" : "border-zinc-200 bg-zinc-50")}>
++      <div className="relative h-12 overflow-hidden rounded border border-zinc-200 bg-white">
++        {top
++          ? <><i className="absolute inset-x-0 top-0 h-2 bg-zinc-200" /><i className="absolute inset-x-1.5 top-4 h-1.5 rounded bg-zinc-200" /><i className="absolute inset-x-1.5 top-7 h-4 rounded bg-zinc-200" /></>
++          : <><i className="absolute inset-y-0 left-0 w-1/4 bg-zinc-200" /><i className="absolute inset-x-1.5 left-[32%] top-2 h-1.5 rounded bg-zinc-200" /><i className="absolute left-[32%] right-1.5 top-5 h-5 rounded bg-zinc-200" /></>}
++      </div>
++      <p className="mt-1 text-xs font-semibold text-zinc-700">{label}</p>
++    </div>
++  )
++
++  return (
++    <Card>
++      <CardHeader>
++        <div>
++          <CardTitle>{t("Menu layout")}</CardTitle>
++          <p className="mt-0.5 text-xs text-zinc-400">{t("applies to the whole hotel")}</p>
++        </div>
++      </CardHeader>
++      <CardContent className="space-y-3">
++        <div className="flex items-start justify-between gap-4">
++          <div>
++            <label htmlFor="sr-nav-switch" className="text-sm font-medium text-zinc-800">{t("Show the menu as a top bar")}</label>
++            <p className="text-xs text-zinc-500">
++              {t("Applies to every screen and every staff member. Small screens keep the slide-out menu.")}
++            </p>
++          </div>
++          <Switch id="sr-nav-switch" on={layout === "horizontal"} disabled={!canChange || busy} onToggle={toggle}
++            label={t("Show the menu as a top bar")} />
++        </div>
++        <div className="flex gap-3">
++          {thumb(layout === "vertical", false, t("Side menu"))}
++          {thumb(layout === "horizontal", true, t("Top bar"))}
++        </div>
++        {!canChange && <p className="text-xs text-zinc-500">{t("Only a Hotel Admin can change this.")}</p>}
++        {note && <p role="status" className="text-xs font-medium text-emerald-700">{note}</p>}
++        {error && <p role="alert" className="text-xs font-medium text-rose-700">{error}</p>}
++      </CardContent>
++    </Card>
++  )
++}
+--- a/frontend/src/screens/settings/SettingsHub.tsx
++++ b/frontend/src/screens/settings/SettingsHub.tsx
+@@ -52,6 +52,7 @@
+   ZatcaCard,
+ } from "./cards"
+ import { LanguagesPage } from "./LanguagesPage"
++import MenuLayoutCard from "./MenuLayoutCard"
+ import { McpAccessPage } from "./McpAccessPage"
+ import { ModulePage, Switch, type OptionSources } from "./ModulePage"
+ import { UsageReportingPage } from "./UsageReportingPage"
+@@ -549,7 +550,12 @@
+     case "languages":
+       return <LanguagesPage />
+     case "appearance":
+-      return <AppearanceCard />
++      return (
++        <div className="space-y-4">
++          <AppearanceCard />
++          <MenuLayoutCard />
++        </div>
++      )
+     default:
+       return null
+   }

@@ -1,0 +1,435 @@
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index 0ac094f..bcb93a2 100644
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -84,6 +84,7 @@ const KitchenPrinters = lazy(() => import("./screens/KitchenPrinters"))
+ const Today = lazy(() => import("./screens/Today"))
+ const ConfiguredScreen = lazy(() => import("./screens/ConfiguredScreen"))
+ const ReservationRoute = lazy(() => import("./screens/ReservationRoute"))
++const IdDesk = lazy(() => import("./screens/IdDesk"))
+ const CalendarView = lazy(() =>
+   import("./components/CalendarView").then((m) => ({ default: m.CalendarView })),
+ )
+@@ -229,6 +230,7 @@ export default function App() {
+             path="reservations/:name"
+             element={<ReservationRoute list={<ConfiguredScreen config="reservationsConfig" />} />}
+           />
++          <Route path="id-desk" element={<IdDesk />} />
+           <Route path="grc/:name" element={<RegistrationCard />} />
+           <Route path="group-quote/:name" element={<GroupQuotation />} />
+           <Route path="cancelled/:name" element={<CancellationLetter />} />
+diff --git a/frontend/src/components/ScannedCards.tsx b/frontend/src/components/ScannedCards.tsx
+new file mode 100644
+index 0000000..a37ae56
+--- /dev/null
++++ b/frontend/src/components/ScannedCards.tsx
+@@ -0,0 +1,110 @@
++import { useCallback, useEffect, useRef, useState } from "react"
++import { Check, Loader2, ScanLine, X } from "lucide-react"
++import { call, getCurrentProperty } from "../lib/api"
++import { serverError } from "../lib/resource"
++import { useT } from "../lib/i18n"
++import { cn } from "../lib/utils"
++import { Button } from "./ui/button"
++import { nameScore, type ScanGuest, type ScanRead } from "./SrIdCamera"
++
++interface Waiting {
++  id: string
++  id_type: string
++  number: string
++  full_name: string
++  number_ok?: boolean
++  seconds_left: number
++}
++
++/* SR: cards the ID desk camera has read. They wait on the server for 15 minutes; this bar shows them on the
++   check-in screen so the receptionist uses one with a single press. Shown only while a card is waiting. */
++export default function ScannedCards(props: {
++  guests: ScanGuest[]
++  onAssign: (read: ScanRead, image: string, key: ScanGuest["key"]) => Promise<void> | void
++}) {
++  const { t } = useT()
++  const [list, setList] = useState<Waiting[]>([])
++  const [pick, setPick] = useState<Record<string, ScanGuest["key"]>>({})
++  const [busy, setBusy] = useState<string | null>(null)
++  const [error, setError] = useState<string | null>(null)
++  const used = useRef<Set<string>>(new Set()) // cards already put on the form: never offered twice, even if the server call to clear them failed
++  const denied = useRef(false) // this user may not read the inbox: stop asking
++
++  const refresh = useCallback(async () => {
++    if (denied.current) return
++    try {
++      const rows = await call<Waiting[]>("sr_customisation.id_desk.inbox", { property: getCurrentProperty() })
++      setList(rows.filter((r) => !used.current.has(r.id)))
++    } catch (e) {
++      if (/permission|not permitted|403/i.test(serverError(e))) denied.current = true // the desk is optional: stay quiet
++    }
++  }, [])
++  useEffect(() => {
++    void refresh()
++    const timer = window.setInterval(() => void refresh(), 4000)
++    return () => window.clearInterval(timer)
++  }, [refresh])
++
++  const guessed = (c: Waiting): ScanGuest["key"] | undefined => {
++    let best: ScanGuest["key"] | undefined, score = 0
++    for (const g of props.guests) {
++      const s = g.name ? nameScore(c.full_name, g.name) : 0
++      if (s > score) { best = g.key; score = s }
++    }
++    return best !== undefined && score >= 0.75 ? best : (props.guests.find((g) => !g.hasId) ?? props.guests[0])?.key
++  }
++
++  async function use(c: Waiting, key: ScanGuest["key"]) {
++    setBusy(c.id)
++    setError(null)
++    try {
++      const got = await call<{ read: ScanRead; image: string }>("sr_customisation.id_desk.get", { property: getCurrentProperty(), entry: c.id })
++      await props.onAssign(got.read, got.image, key)
++      used.current.add(c.id)
++      setList((l) => l.filter((x) => x.id !== c.id))
++      await call("sr_customisation.id_desk.done", { property: getCurrentProperty(), entry: c.id })
++    } catch (e) {
++      setError(serverError(e))
++      void refresh()
++    } finally { setBusy(null) }
++  }
++  async function drop(c: Waiting) {
++    try { await call("sr_customisation.id_desk.done", { property: getCurrentProperty(), entry: c.id }); await refresh() } catch (e) { setError(serverError(e)) }
++  }
++
++  if (!list.length || !props.guests.length) return null
++  return (
++    <div className="mb-2 space-y-1 rounded-lg border border-brand-200 bg-brand-50/40 p-2" role="region" aria-label={t("Scanned at the ID desk")}>
++      <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-brand-800">
++        <ScanLine className="size-3.5" aria-hidden />{t("Scanned at the ID desk")}
++      </p>
++      {list.map((c) => {
++        const key = pick[c.id] ?? guessed(c) ?? props.guests[0].key
++        return (
++          <div key={c.id} className="flex flex-wrap items-center gap-2 text-xs">
++            <span className="font-semibold">{c.full_name || t("name not read")}</span>
++            <span className="text-zinc-500">{t(c.id_type)}</span>
++            <span className={cn("tabular-nums", c.number_ok === false && "text-amber-700")}>
++              {c.number}{c.number_ok === false && ` · ${t("check digits do not match")}`}
++            </span>
++            <select aria-label={t("Whose card is this?")} className="rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-xs"
++              value={String(key)} onChange={(e) => {
++                const g = props.guests.find((x) => String(x.key) === e.target.value)
++                if (g) setPick((p) => ({ ...p, [c.id]: g.key }))
++              }}>
++              {props.guests.map((g) => <option key={String(g.key)} value={String(g.key)}>{g.label}</option>)}
++            </select>
++            <Button className="px-2 py-1 text-xs" disabled={busy !== null} onClick={() => void use(c, key)}>
++              {busy === c.id ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
++              {t("Use scanned card")}
++            </Button>
++            <Button variant="ghost" className="px-1.5 py-1" aria-label={t("Remove this card")} disabled={busy !== null} onClick={() => void drop(c)}>
++              <X className="size-3.5" />
++            </Button>
++          </div>
++        )
++      })}
++      {error && <p className="text-xs text-rose-700" role="alert">{error}</p>}
++    </div>
++  )
++}
+diff --git a/frontend/src/components/SrCheckIn.tsx b/frontend/src/components/SrCheckIn.tsx
+index 411ee87..bf86911 100644
+--- a/frontend/src/components/SrCheckIn.tsx
++++ b/frontend/src/components/SrCheckIn.tsx
+@@ -11,6 +11,7 @@ import { Badge } from "./ui/badge"
+ import { Sheet } from "./ui/sheet"
+ import { IdDocumentField } from "./IdDocumentField"
+ import CheckInGuests from "./CheckInGuests"
++import ScannedCards from "./ScannedCards"
+ import SrIdCamera, { type ScanGuest, type ScanRead } from "./SrIdCamera"
+ import SrSignDialog from "./SrSignDialog"
+ import DepositPanel from "./DepositPanel"
+@@ -468,6 +469,7 @@ export default function SrCheckIn(props: {
+                   </span>
+                 }
+               >
++                <ScannedCards guests={scanGuests} onAssign={assignScan} />
+                 {scanOpen && (
+                   <div className="mb-2">
+                     <SrIdCamera guests={scanGuests} onAssign={assignScan} onClose={() => setScanOpen(false)} />
+diff --git a/frontend/src/components/SrIdCamera.tsx b/frontend/src/components/SrIdCamera.tsx
+index e4e2f71..2bed611 100644
+--- a/frontend/src/components/SrIdCamera.tsx
++++ b/frontend/src/components/SrIdCamera.tsx
+@@ -120,12 +120,26 @@ async function downscale(file: File): Promise<string> {
+ const fmtNumber = (r: ScanRead) =>
+   r.id_type === "Aadhaar" && /^\d{12}$/.test(r.id_number) ? r.id_number.replace(/(\d{4})(?=\d)/g, "$1 ") : r.id_number
+ 
++/** What the desk page learns about each card it read (the card itself waits in the server inbox). */
++export interface DeskScan {
++  id: string
++  id_type: string
++  number: string
++  full_name: string
++  number_ok?: boolean
++  warnings: string[]
++  waiting: number
++}
++
+ export default function SrIdCamera(props: {
+-  guests: ScanGuest[]
+-  onAssign: (read: ScanRead, image: string, key: ScanGuest["key"]) => Promise<void> | void
+-  onClose: () => void
++  guests?: ScanGuest[]
++  onAssign?: (read: ScanRead, image: string, key: ScanGuest["key"]) => Promise<void> | void
++  onClose?: () => void
++  /** The always-on ID desk: each card read goes to the server inbox instead of a check-in form. */
++  desk?: { onScanned: (s: DeskScan) => void; onLost: () => void }
+ }) {
+   const { t } = useT()
++  const guests = props.guests ?? []
+   const video = useRef<HTMLVideoElement>(null)
+   const small = useRef<HTMLCanvasElement | null>(null)
+   const fileRef = useRef<HTMLInputElement>(null)
+@@ -150,13 +164,13 @@ export default function SrIdCamera(props: {
+   const assignedKeys = useRef<Set<ScanGuest["key"]>>(new Set())
+   const guessKey = useCallback((read: ScanRead): ScanGuest["key"] => {
+     let best: ScanGuest["key"] | null = null, bestScore = 0
+-    for (const g of props.guests) {
++    for (const g of guests) {
+       const s = g.name ? nameScore(read.full_name, g.name) : 0
+       if (s > bestScore) { best = g.key; bestScore = s }
+     }
+     if (best !== null && bestScore >= 0.75) return best
+     // no name fits: the first person still without an ID, the main guest first
+-    return (props.guests.find((g) => !g.hasId && !assignedKeys.current.has(g.key)) ?? props.guests[0]).key
++    return (guests.find((g) => !g.hasId && !assignedKeys.current.has(g.key)) ?? guests[0]).key
+   }, [props.guests])
+   const process = useCallback(async (image: string) => {
+     phase.current = "reading"
+@@ -165,6 +179,13 @@ export default function SrIdCamera(props: {
+     setStatus(t("Reading the card…"))
+     let read_ok = false
+     try {
++      if (props.desk) {
++        const got = await call<DeskScan>("sr_customisation.id_desk.scan", { property: getCurrentProperty(), image })
++        read_ok = true
++        noText.current = 0
++        props.desk.onScanned(got)
++        return
++      }
+       const read = await call<ScanRead>("sr_customisation.id_reader.read_id_image", {
+         property: getCurrentProperty(), image,
+       })
+@@ -249,6 +270,7 @@ export default function SrIdCamera(props: {
+   // camera on while this panel is open; always off when it closes
+   useEffect(() => {
+     let timer: number | undefined
++    let watch: number | undefined
+     let live = true
+     ;(async () => {
+       if (!navigator.mediaDevices?.getUserMedia) {
+@@ -261,6 +283,9 @@ export default function SrIdCamera(props: {
+         })
+         if (!live) { s.getTracks().forEach((x) => x.stop()); return }
+         stream.current = s
++        s.getVideoTracks()[0]?.addEventListener("ended", () => props.desk?.onLost())
++        // an unplugged USB camera does not always say so: look at the track now and then
++        if (props.desk) watch = window.setInterval(() => { if (s.getVideoTracks()[0]?.readyState !== "live") props.desk?.onLost() }, 10000)
+         const v = video.current
+         if (!v) return
+         v.srcObject = s
+@@ -314,6 +339,7 @@ export default function SrIdCamera(props: {
+           }
+         }, 250)
+       } catch (e) {
++        props.desk?.onLost() // the desk page tries again; a camera that was not ready at start-up is common after the PC wakes
+         setCameraError(
+           (e as Error).name === "NotAllowedError"
+             ? t("The camera is blocked. Allow it in the browser, or use Upload a photo.")
+@@ -324,6 +350,7 @@ export default function SrIdCamera(props: {
+     return () => {
+       live = false
+       if (timer) window.clearInterval(timer)
++      if (watch) window.clearInterval(watch)
+       stream.current?.getTracks().forEach((x) => x.stop())
+       stream.current = null
+     }
+@@ -331,11 +358,11 @@ export default function SrIdCamera(props: {
+   }, [])
+ 
+   async function confirm(p: Pending) {
+-    const who = props.guests.find((g) => g.key === p.pick)
++    const who = guests.find((g) => g.key === p.pick)
+     setBusy(true)
+     setError(null)
+     try {
+-      await props.onAssign(p.read, p.image, p.pick)
++      await props.onAssign?.(p.read, p.image, p.pick)
+       seen.current.set(`${p.read.id_type}:${p.read.id_number}`, who?.name || who?.label || "")
+       assignedKeys.current.add(p.pick)
+       setAssigned((a) => [...a, `${who?.name || who?.label}: ${p.read.id_type}`])
+@@ -370,14 +397,16 @@ export default function SrIdCamera(props: {
+             {t("Capture now")}
+           </Button>
+         )}
+-        <Button variant="ghost" className="px-1.5 py-1" aria-label={t("Close")} onClick={props.onClose}>
+-          <X className="size-4" />
+-        </Button>
++        {props.onClose && (
++          <Button variant="ghost" className="px-1.5 py-1" aria-label={t("Close")} onClick={props.onClose}>
++            <X className="size-4" />
++          </Button>
++        )}
+       </div>
+ 
+       <div className="flex flex-wrap items-start gap-3">
+         {!cameraError && (
+-          <div className="relative w-72 shrink-0 overflow-hidden rounded-md bg-black" style={{ aspectRatio: `${dims.w} / ${dims.h}` }}>
++          <div className={cn("relative shrink-0 overflow-hidden rounded-md bg-black", props.desk ? "w-full max-w-2xl" : "w-72")} style={{ aspectRatio: `${dims.w} / ${dims.h}` }}>
+             <video ref={video} muted playsInline className="absolute inset-0 size-full object-cover" />
+             {/* guide box: put the card inside it, filling it as much as you can */}
+             {(() => {
+@@ -423,7 +452,7 @@ export default function SrIdCamera(props: {
+               {pending.length > 1 && <span className="ms-2 text-zinc-400">{t("{n} more waiting", { n: pending.length - 1 })}</span>}
+             </p>
+             <div className="flex flex-wrap gap-1.5">
+-              {props.guests.map((g) => (
++              {guests.map((g) => (
+                 <button key={String(g.key)} type="button" aria-pressed={cur.pick === g.key}
+                   onClick={() => setPending((p) => p.map((x) => (x.id === cur.id ? { ...x, pick: g.key } : x)))}
+                   className={cn("rounded-md border px-2 py-1 text-xs",
+@@ -435,7 +464,7 @@ export default function SrIdCamera(props: {
+             <div className="flex gap-2">
+               <Button className="px-3 py-1 text-xs" disabled={busy} autoFocus onClick={() => void confirm(cur)}>
+                 {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+-                {t("Yes, use it for {name}", { name: props.guests.find((g) => g.key === cur.pick)?.label ?? "" })}
++                {t("Yes, use it for {name}", { name: guests.find((g) => g.key === cur.pick)?.label ?? "" })}
+               </Button>
+               <Button variant="outline" className="px-3 py-1 text-xs" disabled={busy}
+                 onClick={() => setPending((p) => p.filter((x) => x.id !== cur.id))}>
+diff --git a/frontend/src/lib/apps.ts b/frontend/src/lib/apps.ts
+index 35e9b68..5af9cdd 100644
+--- a/frontend/src/lib/apps.ts
++++ b/frontend/src/lib/apps.ts
+@@ -144,6 +144,8 @@ export const APPS: AppDef[] = [
+         keywords: ["Rooms", "Room status", "Out of order", "Room history"] },
+       { to: "/guests", label: "Guest History", icon: Users, perm: ["Guest", "handle_guests"],
+         keywords: ["Guests", "Guest profiles", "Past guests"] },
++      { to: "/id-desk", label: "ID Desk", icon: Camera, perm: ["Guest", "handle_guests"],
++        keywords: ["Scan ID", "Aadhaar", "Camera", "Scanned cards"] },
+       { to: "/billing", label: "Billing", icon: Receipt,
+         keywords: ["Folios", "Bills", "Invoices"] },
+       { to: "/end-of-day", label: "Night Audit", icon: MoonStar,
+diff --git a/frontend/src/screens/IdDesk.tsx b/frontend/src/screens/IdDesk.tsx
+new file mode 100644
+index 0000000..98b9afc
+--- /dev/null
++++ b/frontend/src/screens/IdDesk.tsx
+@@ -0,0 +1,109 @@
++import { useCallback, useEffect, useRef, useState } from "react"
++import { CheckCircle2, AlertTriangle, Trash2 } from "lucide-react"
++import SrIdCamera, { type DeskScan } from "../components/SrIdCamera"
++import { Button } from "../components/ui/button"
++import { call, getCurrentProperty } from "../lib/api"
++import { serverError } from "../lib/resource"
++import { useT } from "../lib/i18n"
++import { cn } from "../lib/utils"
++
++interface Waiting extends DeskScan { seconds_left: number }
++
++/* SR: the always-on ID desk. Leave this page open on the front-desk PC. Each card shown to the camera is read at
++   once and waits (15 minutes, on the server only) until the receptionist presses "Use scanned card" on a check-in.
++   No video is kept. If the camera drops or the PC sleeps the page reconnects by itself. */
++export default function IdDesk() {
++  const { t } = useT()
++  const [list, setList] = useState<Waiting[]>([])
++  const [camKey, setCamKey] = useState(0)
++  const [lost, setLost] = useState(false)
++  const [error, setError] = useState<string | null>(null)
++  const wake = useRef<{ release: () => Promise<void> } | null>(null)
++
++  const refresh = useCallback(async () => {
++    try {
++      const rows = await call<Waiting[]>("sr_customisation.id_desk.inbox", { property: getCurrentProperty() })
++      setList(rows)
++      setError(null)
++    } catch (e) { setError(serverError(e)) }
++  }, [])
++
++  useEffect(() => {
++    void refresh()
++    const timer = window.setInterval(() => void refresh(), 5000)
++    return () => window.clearInterval(timer)
++  }, [refresh])
++
++  // keep the screen awake while the page is open (not every browser has this: then the PC's own sleep setting rules)
++  useEffect(() => {
++    let gone = false
++    const ask = async () => {
++      try {
++        const nav = navigator as Navigator & { wakeLock?: { request: (k: "screen") => Promise<{ release: () => Promise<void> }> } }
++        const lock = (await nav.wakeLock?.request("screen")) ?? null
++        if (gone) { void lock?.release(); return } // the page closed while the browser was deciding
++        void wake.current?.release()
++        wake.current = lock
++      } catch { /* refused: carry on */ }
++    }
++    void ask()
++    const back = () => { if (document.visibilityState === "visible") void ask() }
++    document.addEventListener("visibilitychange", back)
++    return () => { gone = true; document.removeEventListener("visibilitychange", back); void wake.current?.release() }
++  }, [])
++
++  // a camera that was unplugged or taken by another program: try again every 10 seconds
++  useEffect(() => {
++    if (!lost) return
++    const timer = window.setInterval(() => { setCamKey((k) => k + 1); setLost(false) }, 10000)
++    return () => window.clearInterval(timer)
++  }, [lost])
++  const onLost = useCallback(() => setLost(true), [])
++
++  const onScanned = useCallback(() => { void refresh() }, [refresh])
++
++  async function discard(id: string) {
++    try {
++      await call("sr_customisation.id_desk.done", { property: getCurrentProperty(), entry: id })
++      void refresh()
++    } catch (e) { setError(serverError(e)) }
++  }
++
++  return (
++    <div className="mx-auto max-w-5xl space-y-4 p-4">
++      <div>
++        <h1 className="text-lg font-semibold">{t("ID desk")}</h1>
++        <p className="text-sm text-zinc-600">
++          {t("Leave this page open. Show an ID card to the camera: it is read and waits here for 15 minutes. At check-in press “Use scanned card”. No video is kept.")}
++        </p>
++      </div>
++      {lost && <p className="rounded-md bg-amber-50 p-2 text-sm text-amber-800" role="alert">{t("The camera was lost. Trying again…")}</p>}
++      <SrIdCamera key={camKey} desk={{ onScanned, onLost }} />
++      {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
++      <section aria-label={t("Cards waiting")}>
++        <h2 className="mb-1 text-sm font-semibold">{t("Waiting for check-in")} ({list.length})</h2>
++        {list.length === 0 ? (
++          <p className="text-sm text-zinc-500">{t("No card is waiting.")}</p>
++        ) : (
++          <ul className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 bg-white">
++            {list.map((c) => (
++              <li key={c.id} className="flex items-center gap-3 p-2 text-sm">
++                {c.number_ok === false
++                  ? <AlertTriangle className="size-4 shrink-0 text-amber-600" aria-label={t("Check the number")} />
++                  : <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-label={t("Number is valid")} />}
++                <span className="min-w-0 flex-1 truncate font-medium">{c.full_name || t("name not read")}</span>
++                <span className="text-zinc-500">{t(c.id_type)}</span>
++                <span className={cn("tabular-nums", c.number_ok === false && "text-amber-700")}>{c.number}</span>
++                {c.number_ok === false && <span className="text-xs text-amber-700">{t("check digits do not match")}</span>}
++                <span className="w-16 text-end text-xs text-zinc-400">{Math.ceil(c.seconds_left / 60)} {t("min left")}</span>
++                <Button variant="ghost" className="px-1.5 py-1" aria-label={t("Remove this card")} onClick={() => void discard(c.id)}>
++                  <Trash2 className="size-4" />
++                </Button>
++              </li>
++            ))}
++          </ul>
++        )}
++      </section>
++    </div>
++  )
++}
