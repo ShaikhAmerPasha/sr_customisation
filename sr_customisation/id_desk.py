@@ -26,6 +26,12 @@ _KEY = "sr_id_desk:{}"  # one hash per property: a field per waiting card, so ea
 _IMG = "sr_id_desk_img:{}"  # the photo of one waiting card, apart from the list so a poll does not carry it
 
 
+def _cache():
+	"""Frappe v15 first offered `frappe.cache()`, later `frappe.cache`; v16 has only the object."""
+	c = frappe.cache
+	return c if hasattr(c, "get_value") else c()
+
+
 def _mask(number: str) -> str:
 	"""What a list may show: the last four characters only."""
 	n = "".join(str(number or "").split())
@@ -34,12 +40,12 @@ def _mask(number: str) -> str:
 
 def _load(property: str) -> list[dict]:
 	"""The entries still within their time, oldest first. Expired ones are dropped on the way."""
-	cache = frappe.cache
+	cache = _cache()
 	rows = cache.hgetall(_KEY.format(property)) or {}
 	cutoff = time.time() - INBOX_MINUTES * 60
 	old = [k for k, r in rows.items() if r.get("at", 0) < cutoff]
-	if old:
-		cache.hdel(_KEY.format(property), old)
+	for k in old:  # one key at a time: the v15 wrapper takes a single key
+		cache.hdel(_KEY.format(property), k)
 	return sorted((r for k, r in rows.items() if k not in old), key=lambda r: r["at"])
 
 
@@ -89,9 +95,9 @@ def scan(property: str, image: str) -> dict:
 	if len(rows) >= MAX_WAITING:
 		frappe.throw(_("{0} cards are waiting. Use or remove some before scanning more.").format(MAX_WAITING))
 	entry = {"id": uuid.uuid4().hex[:12], "at": time.time(), "read": read}
-	frappe.cache.set_value(_IMG.format(entry["id"]), image, expires_in_sec=INBOX_MINUTES * 60)
-	frappe.cache.hset(_KEY.format(property), entry["id"], entry)
-	frappe.cache.expire_key(_KEY.format(property), INBOX_MINUTES * 60 + 60)
+	_cache().set_value(_IMG.format(entry["id"]), image, expires_in_sec=INBOX_MINUTES * 60)
+	_cache().hset(_KEY.format(property), entry["id"], entry)
+	_cache().expire_key(_KEY.format(property), INBOX_MINUTES * 60 + 60)
 	return {**_summary(entry), "waiting": len(rows) + 1}
 
 
@@ -108,8 +114,8 @@ def inbox(property: str) -> list[dict]:
 def get(property: str, entry: str) -> dict:
 	"""One waiting card in full, to fill the check-in form. It stays in the inbox until `done`."""
 	_guard(property)
-	r = frappe.cache.hget(_KEY.format(property), entry)
-	image = frappe.cache.get_value(_IMG.format(entry))
+	r = _cache().hget(_KEY.format(property), entry)
+	image = _cache().get_value(_IMG.format(entry))
 	if not r or not image or r.get("at", 0) < time.time() - INBOX_MINUTES * 60:
 		frappe.throw(_("This scanned card has expired or was already used. Scan it again."))
 	return {"read": r["read"], "image": image}
@@ -120,6 +126,6 @@ def get(property: str, entry: str) -> dict:
 def done(property: str, entry: str) -> dict:
 	"""Take a card out of the inbox: it was used, or the desk threw it away."""
 	_guard(property)
-	frappe.cache.hdel(_KEY.format(property), entry)
-	frappe.cache.delete_value(_IMG.format(entry))
+	_cache().hdel(_KEY.format(property), entry)
+	_cache().delete_value(_IMG.format(entry))
 	return {"waiting": len(_load(property))}
