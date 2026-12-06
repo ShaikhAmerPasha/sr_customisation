@@ -114,6 +114,10 @@ def folio_invoice(folio: str):
 			data["lines"], n_lines = fold(data["lines"])
 			data["folio"]["charges"], _n = fold(data["folio"]["charges"])
 		split_heads(data)
+		res_name = (data.get("stay") or {}).get("reservation")
+		if res_name:
+			from sr_customisation.invoice_address import buyer
+			data["sr_buyer"] = buyer(res_name)
 		if data["folio"].get("status") == "Closed":
 			data["lines"] = merge_orders(data["lines"])
 			data["folio"]["charges"] = merge_orders(data["folio"]["charges"])

@@ -89,6 +89,16 @@ def _html(d: dict) -> str:
 	room_no = (frappe.db.get_value("Room", stay.get("room"), "room_number") if stay.get("room") else None) or "-"
 	name = bill_to.get("name") or guest.get("name") or f.get("guest_name") or ""
 	arr, dep = str(stay.get("arrival") or "")[:16], str(stay.get("departure") or "")[:16]
+	# who is billed, and the address chosen for the invoice (the company's or the guest's own)
+	buyer = d.get("sr_buyer") or {}
+	cell = 'style="padding:2px 0"'
+	addr = ("<br><span class=mut>" + h(buyer["address"]) + "</span>") if buyer.get("address") else ""
+	if buyer.get("kind") == "Company":
+		gst = ("<br><span class=mut>GSTIN: " + h(buyer["gstin"]) + "</span>") if buyer.get("gstin") else ""
+		bill_rows = (f'<tr><td class=mut style="width:70px;padding:2px 0">Bill to</td><td {cell}><b>{h(buyer.get("name") or "")}</b>{addr}{gst}</td></tr>'
+		             f'<tr><td class=mut {cell}>Guest</td><td {cell}><b>{h(guest.get("name") or f.get("guest_name") or "")}</b></td></tr>')
+	else:
+		bill_rows = f'<tr><td class=mut style="width:70px;padding:2px 0">Guest</td><td {cell}><b>{h(name)}</b>{addr}</td></tr>'
 	right = [("Room", f"{room_no} · {_code(stay.get('room_type'))}"),
 	         ("Pax / plan", f"{stay.get('pax') or ''} · {_code(stay.get('meal_plan'))}"),
 	         ("Nationality", guest.get("nationality") or "")]
@@ -112,7 +122,7 @@ h3{{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:#71717a;m
 <div class=tiny>Place of supply: {h(p.get('place_of_supply') or '')}</div>{'<div class=chip>Closed</div>' if doc.get('is_final') else ''}</td></tr></table>
 <hr style="border:0;border-top:1px solid #e4e4e7;margin:12px 0">
 <table><tr><td style="width:55%;padding:0"><table>
-<tr><td class=mut style="width:70px;padding:2px 0">Guest</td><td style="padding:2px 0"><b>{h(name)}</b></td></tr>
+{bill_rows}
 <tr><td class=mut style="padding:2px 0">Stay</td><td style="padding:2px 0">{h(str(stay.get('check_in') or ''))} → {h(str(stay.get('check_out') or ''))} · {stay.get('nights') or ''} night(s)</td></tr>
 <tr><td class=mut style="padding:2px 0">In / out</td><td style="padding:2px 0">{h(arr)} → {h(dep)}</td></tr></table></td>
 <td style="padding:0"><table>{''.join(f'<tr><td class=mut style="width:90px;padding:2px 0">{a}</td><td style="padding:2px 0"><b>{h(str(b))}</b></td></tr>' for a, b in right)}</table></td></tr></table>

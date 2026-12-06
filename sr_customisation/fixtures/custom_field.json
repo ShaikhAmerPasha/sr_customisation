@@ -402,5 +402,17 @@
   "insert_after": "card_last4",
   "read_only": 1,
   "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-sr_bill_address",
+  "dt": "Reservation",
+  "fieldname": "sr_bill_address",
+  "fieldtype": "Select",
+  "label": "Invoice address",
+  "options": "\nCompany\nGuest",
+  "insert_after": "gst_number",
+  "read_only": 1,
+  "module": "SR Customisation"
  }
 ]

@@ -16,6 +16,11 @@ _FIELDS = (
 )
 
 
+def _bill_address(reservation: str) -> dict:
+	from sr_customisation.invoice_address import buyer
+	return buyer(reservation)
+
+
 @frappe.whitelist()
 @require_perm("Reservation", "view_stays")
 def reservation_extras(reservation: str):
@@ -36,6 +41,7 @@ def reservation_extras(reservation: str):
 		"internal_remarks": d.internal_remarks or "",
 		"complimentary": bool(d.sr_is_comp), "comp_by": d.sr_comp_by, "comp_reason": d.sr_comp_reason,
 		"comp_value": flt(d.sr_comp_value) or None,
+		"bill_address": _bill_address(reservation),
 	}
 
 
