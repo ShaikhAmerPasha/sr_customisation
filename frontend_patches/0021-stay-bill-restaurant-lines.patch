@@ -1,0 +1,32 @@
+--- a/frontend/src/components/SrStayBill.tsx
++++ b/frontend/src/components/SrStayBill.tsx
+@@ -8,6 +8,7 @@
+ import { Button } from "./ui/button"
+ import TillCard, { type TillState } from "./TillCard"
+ import ChangeCompany from "./ChangeCompany"
++import SrOrderItems from "./SrOrderItems"
+ import FolioDiscount from "./FolioDiscount"
+ import { CardNetworkPicker } from "./CardNetworkPicker"
+ import { cardArgs, cardProblem, isCard } from "../lib/cardNetwork"
+@@ -27,6 +28,8 @@
+   total: number
+   posting_date: string
+   voided: boolean
++  sr_order?: string
++  sr_group?: string
+   closed_day: boolean
+   can_void: boolean
+ }
+@@ -225,10 +228,10 @@
+                   <tr><td className="py-1 text-zinc-400">{t("Nothing posted yet. Room nights post at the night audit.")}</td></tr>
+                 )}
+                 {f.lines.map((l) => (
+-                  <tr key={l.name} className="border-b border-zinc-100 last:border-0">
++                  <tr key={`${l.name}${l.sr_group ?? ""}`} className="border-b border-zinc-100 last:border-0">
+                     <td className="w-24 py-1 pe-2 text-zinc-500">{l.posting_date}</td>
+                     <td className={cn("py-1 pe-2", l.voided && "text-zinc-400 line-through")}>
+-                      <b>{t(l.charge_type)}</b>{l.description ? ` · ${l.description}` : ""}
++                      <b>{t(l.charge_type)}</b>{l.description ? ` · ${l.description}` : ""}{l.sr_order ? <SrOrderItems order={l.sr_order} group={l.sr_group} /> : null}
+                     </td>
+                     <td className={cn("w-28 py-1 text-end", l.voided && "text-zinc-400 line-through")}>{money(l.total)}</td>
+                     <td className="w-24 py-1 ps-2 text-end">

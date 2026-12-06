@@ -1,0 +1,535 @@
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -48,6 +48,7 @@
+ import StayRates from "../components/StayRates"
+ import SrBookingNotes from "../components/SrBookingNotes"
+ import SrInvoices from "../components/SrInvoices"
++import SrStayBill from "../components/SrStayBill"
+ import ChangeGuestDialog from "../components/ChangeGuestDialog"
+ import { useAuth } from "../lib/auth"
+ import { cur, fmtAmount } from "../lib/money"
+@@ -685,6 +686,11 @@
+         </div>
+       </div>
+ 
++      {/* SR: for a guest in house: rate by night, the bill so far, and the pinned action bar */}
++      {d.status === "Checked In" && (
++        <SrStayBill reservation={name} stamp={`${money.total}|${money.paid}`} onCheckOut={() => setCheckingOut(true)} onChanged={refresh} />
++      )}
++
+       {/* agreed rate, discount approval, GST and internal remarks (sr_customisation) */}
+       <div className="grid items-start gap-2.5 md:grid-cols-2">
+       <SrBookingNotes reservation={name} />
+--- a/frontend/src/screens/InHouse.tsx
++++ b/frontend/src/screens/InHouse.tsx
+@@ -8,6 +8,8 @@
+ import { Avatar } from "../components/ui/avatar"
+ import CheckInDialog from "../components/CheckInDialog"
+ import CheckOutDialog from "../components/CheckOutDialog"
++import { Sheet } from "../components/ui/sheet"
++import ReservationDetail from "./ReservationDetail"
+ import type { ShellContext } from "../AppShell"
+ import { cn } from "../lib/utils"
+ import { shiftDate } from "../lib/stay"
+@@ -63,6 +65,8 @@
+   const [error, setError] = useState<string | null>(null)
+   const [checkingIn, setCheckingIn] = useState<string | null>(null)
+   const [checkingOut, setCheckingOut] = useState<string | null>(null)
++  // SR: a click on a guest opens the reservation drawer (rate by night, bill, actions), not the registration card
++  const [detail, setDetail] = useState<{ name: string; guest: string } | null>(null)
+ 
+   const load = useCallback(() => {
+     getSnapshot(date === today ? undefined : date)
+@@ -221,7 +225,7 @@
+                   <tr
+                     key={row.name}
+                     className="cursor-pointer hover:bg-zinc-50"
+-                    onClick={() => navigate(`/grc/${encodeURIComponent(row.name)}`)}
++                    onClick={() => setDetail({ name: row.name, guest: row.guest_name })}
+                   >
+                     <td className="px-4 py-2.5">
+                       <div className="flex items-center gap-2.5">
+@@ -298,6 +302,11 @@
+           }}
+         />
+       )}
++      {detail && (
++        <Sheet wide title={translate(detail.guest)} description={detail.name} onClose={() => { setDetail(null); load() }}>
++          <ReservationDetail row={{ name: detail.name }} reload={load} onClose={() => { setDetail(null); load() }} />
++        </Sheet>
++      )}
+       {checkingOut && (
+         <CheckOutDialog
+           reservation={checkingOut}
+--- a/frontend/src/screens/Today.tsx
++++ b/frontend/src/screens/Today.tsx
+@@ -14,6 +14,8 @@
+   X,
+ } from "lucide-react"
+ import { Link, useNavigate, useLocation, useOutletContext } from "react-router-dom"
++import { Sheet } from "../components/ui/sheet"
++import ReservationDetail from "./ReservationDetail"
+ import {
+   call,
+   getCurrentProperty,
+@@ -469,7 +471,8 @@
+   today?: string
+ }) {
+   const { t, tn } = useT()
+-  const navigate = useNavigate()
++  // SR: a click on a guest opens the reservation drawer (rate by night, bill, actions)
++  const [detail, setDetail] = useState<{ name: string; guest: string } | null>(null)
+   if (!rows.length) {
+     return (
+       <p className="px-1 py-3 text-sm text-zinc-400">
+@@ -487,7 +490,7 @@
+           <li key={row.name}>
+             <button
+               type="button"
+-              onClick={() => navigate(`/grc/${row.name}`)}
++              onClick={() => setDetail({ name: row.name, guest: row.guest_name })}
+               className="flex w-full items-center gap-3 py-3 text-start"
+             >
+               <Avatar name={row.guest_name} />
+@@ -530,7 +533,7 @@
+             return (
+               <tr
+                 key={row.name}
+-                onClick={() => navigate(`/grc/${row.name}`)}
++                onClick={() => setDetail({ name: row.name, guest: row.guest_name })}
+                 className="cursor-pointer hover:bg-zinc-50/70"
+               >
+                 <td className="py-2.5 ps-1">
+@@ -576,6 +579,11 @@
+         </tbody>
+       </table>
+     </div>
++    {detail && (
++      <Sheet wide title={t(detail.guest)} description={detail.name} onClose={() => setDetail(null)}>
++        <ReservationDetail row={{ name: detail.name }} reload={() => undefined} onClose={() => setDetail(null)} />
++      </Sheet>
++    )}
+     </>
+   )
+ }
+--- /dev/null
++++ b/frontend/src/components/SrStayBill.tsx
+@@ -0,0 +1,418 @@
++import { useCallback, useEffect, useMemo, useRef, useState } from "react"
++import { Lock } from "lucide-react"
++import { call, newIdempotencyKey } from "../lib/api"
++import { serverError } from "../lib/resource"
++import { useAuth } from "../lib/auth"
++import { cn } from "../lib/utils"
++import { useT } from "../lib/i18n"
++import { Button } from "./ui/button"
++import TillCard, { type TillState } from "./TillCard"
++import ChangeCompany from "./ChangeCompany"
++import FolioDiscount from "./FolioDiscount"
++import { CardNetworkPicker } from "./CardNetworkPicker"
++import { cardArgs, cardProblem, isCard } from "../lib/cardNetwork"
++
++/* SR: the money of a checked-in stay on the reservation page.
++     Rate by night   read only: each night's rate and whether the night audit has posted it yet
++     Bill            what is posted so far, folio by folio, with payments and outlet bills not on the room
++     Action bar      post a charge, take payment, check out, and More (discount, allowance)
++   Every change goes through Kamra's own calls, so tax, PIN, reasons and the closed-day lock apply. */
++
++interface Line {
++  name: string
++  charge_type: string
++  description: string
++  amount: number
++  gst_amount: number
++  total: number
++  posting_date: string
++  voided: boolean
++  closed_day: boolean
++  can_void: boolean
++}
++interface Pay { name: string; posting_date: string; payment_kind: string; mode: string; amount: number; reference: string | null }
++interface FolioBlock {
++  folio: string
++  folio_type: string
++  status: string
++  side: string
++  invoice_number: string | null
++  company: string | null
++  lines: Line[]
++  payments: Pay[]
++}
++interface Pending {
++  kind: "pos" | "laundry"
++  name: string
++  label: string
++  amount: number
++  can_post_to_room: boolean
++  can_mark_ready: boolean
++  status: string
++  pieces_missing?: number
++  items?: { row: string; qty: number }[]
++}
++interface Bill {
++  business_date: string
++  nights: { date: string; total: number | null; posted: boolean; today: boolean }[]
++  meal_included: boolean
++  folios: FolioBlock[]
++  pending_bills: Pending[]
++  till: TillState
++  till_open: boolean
++  services_gst?: number
++  payment_modes: string[]
++  company: string | null
++  company_name: string | null
++  currency_symbol: string
++}
++
++const TYPES = ["Food & Beverage", "Minibar", "Laundry", "Spa", "Misc"]
++const inputCls =
++  "w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
++
++type PayRow = { id: string; mode: string; amount: string; reference: string; network?: string; last4?: string }
++const r2 = (n: number) => Math.round(n * 100) / 100
++
++export default function SrStayBill({ reservation, stamp, onCheckOut, onChanged }: {
++  reservation: string
++  /** changes when the page's own money figures change (a charge posted elsewhere): the bill is read again */
++  stamp?: string
++  onCheckOut: () => void
++  /** the page around it re-reads the stay after money moves */
++  onChanged: () => void
++}) {
++  const { t } = useT()
++  const { roles } = useAuth()
++  const [d, setD] = useState<Bill | null>(null)
++  const [error, setError] = useState<string | null>(null)
++  const [busy, setBusy] = useState(false)
++  const [open, setOpen] = useState<null | "post" | "pay" | "disc" | "allow" | "company">(null)
++  const [menu, setMenu] = useState(false)
++  const [post, setPost] = useState({ folio: "", type: TYPES[0], desc: "", amount: "", alcohol: false })
++  const [pays, setPays] = useState<PayRow[]>([])
++  const [allow, setAllow] = useState({ amount: "", reason: "" })
++  const [voiding, setVoiding] = useState<{ folio: string; row: string; reason: string } | null>(null)
++  const money = (n: number) => `${d?.currency_symbol ?? ""}${r2(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
++  const finance = roles.some((x) => ["Finance", "Hotel Admin", "System Manager", "Administrator"].includes(x))
++
++  const seq = useRef({ sent: 0, applied: 0 }) // a slow older answer must not undo a newer one
++  const load = useCallback(async () => {
++    const mine = ++seq.current.sent
++    try {
++      const bill = await call<Bill>("sr_customisation.stay_bill.stay_bill", { reservation })
++      if (mine < seq.current.applied) return
++      seq.current.applied = mine
++      setD(bill)
++      setError(null)
++    } catch (e) {
++      setError(serverError(e))
++    }
++  }, [reservation])
++  useEffect(() => { void load() }, [load, stamp])
++
++  const openFolios = useMemo(() => (d?.folios ?? []).filter((f) => f.status === "Open"), [d])
++  const guestFolio = openFolios.find((f) => f.folio_type === "Guest")?.folio ?? openFolios[0]?.folio ?? ""
++
++  // what is still due on the folio a payment goes to (the guest folio), not on every folio of the stay
++  const guestBal = useMemo(() => {
++    const f = (d?.folios ?? []).find((x) => x.folio === guestFolio)
++    if (!f) return 0
++    return r2(f.lines.filter((l) => !l.voided).reduce((a, l) => a + l.total, 0) - f.payments.reduce((a, p) => a + p.amount, 0))
++  }, [d, guestFolio])
++
++  const sums = useMemo(() => {
++    let charges = 0, paid = 0
++    for (const f of d?.folios ?? []) {
++      for (const l of f.lines) if (!l.voided) charges += l.total
++      for (const p of f.payments) paid += p.amount
++    }
++    return { charges: r2(charges), paid: r2(paid), balance: r2(charges - paid) }
++  }, [d])
++
++  async function act(fn: () => Promise<unknown>, done?: () => void) {
++    setBusy(true)
++    setError(null)
++    try {
++      await fn()
++      done?.()
++      await load()
++      onChanged()
++    } catch (e) {
++      setError(serverError(e))
++    } finally {
++      setBusy(false)
++    }
++  }
++
++  function openForm(k: "post" | "pay" | "disc" | "allow" | "company") {
++    setMenu(false)
++    setError(null)
++    setOpen((o) => (o === k ? null : k))
++    if (k === "post") setPost((p) => ({ ...p, folio: p.folio || guestFolio }))
++    if (k === "pay" && pays.length === 0)
++      setPays([{ id: newIdempotencyKey(), mode: d?.payment_modes[0] ?? "Cash", amount: guestBal > 0 ? String(guestBal) : "", reference: "" }])
++  }
++
++  function postToRoom(b: Pending) {
++    return act(async () => {
++      if (b.kind === "pos") { await call("kamra.pos.deliver_order", { order: b.name }); return }
++      if ((b.pieces_missing ?? 0) > 0 && b.items?.length)
++        await call("kamra.laundry.return_items", { order: b.name, rows: Object.fromEntries(b.items.map((i) => [i.row, i.qty])) })
++      await call("kamra.laundry.deliver_laundry", { order: b.name })
++    })
++  }
++
++  const payProblem = (() => {
++    if (!pays.length) return t("Add a payment line.")
++    for (const p of pays) {
++      if (!(Number(p.amount) > 0)) return t("Every line needs an amount above zero.")
++      if (!p.reference.trim()) return t("Enter a reference on every payment line.")
++      const c = cardProblem(p.mode, p.network, p.last4)
++      if (c) return t(c)
++    }
++    return null
++  })()
++
++  if (!d) return error ? <p className="text-sm text-rose-700">{error}</p> : null
++  const posted = d.nights.filter((n) => n.posted).length
++  const roomOnBill = d.nights.filter((n) => n.posted).reduce((s, n) => s + (n.total ?? 0), 0)
++  const roomWhole = d.nights.reduce((s, n) => s + (n.total ?? 0), 0)
++
++  return (
++    <div className="space-y-2.5">
++      {/* rate by night: read only */}
++      <section className="rounded-xl border border-zinc-200 bg-white p-3">
++        <div className="mb-1.5 flex items-center justify-between gap-2">
++          <h3 className="text-sm font-semibold text-zinc-700">{t("Rate by night")}</h3>
++          <span className="text-xs text-zinc-400">{t("Read only")}{d.meal_included ? ` · ${t("meal included")}` : ""}</span>
++        </div>
++        <table className="w-auto text-sm tabular-nums">
++          <tbody>
++            {d.nights.map((n) => (
++              <tr key={n.date} className="border-b border-zinc-100 last:border-0">
++                <td className="py-1 pe-3">{n.date}{n.today ? <span className="ms-1 text-xs text-zinc-400">({t("today")})</span> : null}</td>
++                <td className="py-1 pe-3 text-end">{n.total != null ? money(n.total) : "-"}</td>
++                <td className="py-1">
++                  <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium",
++                    n.posted ? "bg-emerald-50 text-emerald-700" : n.date <= d.business_date ? "bg-amber-50 text-amber-800" : "bg-sky-50 text-sky-800")}>
++                    {n.posted ? t("Posted to the bill")
++                      : n.date < d.business_date ? t("Not posted yet: the night audit is pending")
++                        : n.date === d.business_date ? t("Posts at tonight's night audit") : t("Posts at a later night audit")}
++                  </span>
++                </td>
++              </tr>
++            ))}
++          </tbody>
++        </table>
++        <p className="mt-1.5 text-xs text-zinc-500">
++          {t("Room on the bill now")}: <b className="text-zinc-800">{money(roomOnBill)}</b> ({posted} {t("of")} {d.nights.length} {t("nights")})
++          {" · "}{t("Room, whole stay")}: <b className="text-zinc-800">{money(roomWhole)}</b>
++        </p>
++      </section>
++
++      {/* the bill: posted so far */}
++      <section className="rounded-xl border border-zinc-200 bg-white p-3">
++        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
++          <h3 className="text-sm font-semibold text-zinc-700">{t("Bill: posted so far")}</h3>
++          <span className="flex items-center gap-2 text-xs text-zinc-500">
++            {t("Bill to")}: <b className="text-zinc-800">{d.company_name ?? t("Guest")}</b>
++            <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => openForm("company")}>
++              {t("Change")}
++            </button>
++          </span>
++        </div>
++        {open === "company" && (
++          <div className="mb-2">
++            <ChangeCompany reservation={reservation} current={d.company}
++              onCancel={() => setOpen(null)} onDone={() => { setOpen(null); void load(); onChanged() }} />
++          </div>
++        )}
++        {d.folios.map((f) => (
++          <div key={f.folio} className="mb-2 last:mb-0">
++            <div className="text-xs text-zinc-500">
++              {f.folio_type === "Guest" ? t("Guest folio") : t("Company folio")}{f.company ? ` · ${f.company}` : ""} · {f.folio}
++              {f.invoice_number ? ` · ${f.invoice_number}` : ""}
++            </div>
++            <table className="mt-0.5 w-full text-sm tabular-nums">
++              <tbody>
++                {f.lines.length === 0 && (
++                  <tr><td className="py-1 text-zinc-400">{t("Nothing posted yet. Room nights post at the night audit.")}</td></tr>
++                )}
++                {f.lines.map((l) => (
++                  <tr key={l.name} className="border-b border-zinc-100 last:border-0">
++                    <td className="w-24 py-1 pe-2 text-zinc-500">{l.posting_date}</td>
++                    <td className={cn("py-1 pe-2", l.voided && "text-zinc-400 line-through")}>
++                      <b>{t(l.charge_type)}</b>{l.description ? ` · ${l.description}` : ""}
++                    </td>
++                    <td className={cn("w-28 py-1 text-end", l.voided && "text-zinc-400 line-through")}>{money(l.total)}</td>
++                    <td className="w-24 py-1 ps-2 text-end">
++                      {l.closed_day
++                        ? <span className="inline-flex items-center gap-0.5 text-[11px] text-zinc-400" title={t("The night audit has closed this day")}><Lock className="size-3" aria-hidden />{t("closed day")}</span>
++                        : l.can_void
++                          ? <button type="button" className="text-xs font-medium text-rose-700 hover:underline"
++                              onClick={() => setVoiding({ folio: f.folio, row: l.name, reason: "" })}>{t("Void")}</button>
++                          : null}
++                    </td>
++                  </tr>
++                ))}
++                {f.payments.map((p) => (
++                  <tr key={p.name} className="border-b border-zinc-100 text-emerald-800 last:border-0">
++                    <td className="py-1 pe-2 text-zinc-500">{p.posting_date}</td>
++                    <td className="py-1 pe-2">{t(p.payment_kind)} · {t(p.mode)}{p.reference ? ` · ${p.reference}` : ""}</td>
++                    <td className="py-1 text-end">-{money(Math.abs(p.amount))}</td>
++                    <td />
++                  </tr>
++                ))}
++              </tbody>
++            </table>
++          </div>
++        ))}
++        {voiding && (
++          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-2 text-sm">
++            <input className={cn(inputCls, "min-w-0 flex-1")} placeholder={t("Why is this charge voided? (required)")}
++              value={voiding.reason} onChange={(e) => setVoiding({ ...voiding, reason: e.target.value })} />
++            <Button variant="outline" disabled={busy || !voiding.reason.trim()}
++              onClick={() => act(() => call("kamra.api.void_folio_charge", { folio: voiding.folio, charge_row: voiding.row, reason: voiding.reason.trim() }), () => setVoiding(null))}>
++              {t("Void it")}
++            </Button>
++            <Button variant="ghost" onClick={() => setVoiding(null)}>{t("Cancel")}</Button>
++          </div>
++        )}
++        {d.pending_bills.filter((b) => b.amount > 0).map((b) => (
++          <div key={b.name} className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-sm text-amber-900">
++            <span>{t(b.label)} · {b.name} {t("is not on the room yet")}: <b>{money(b.amount)}</b></span>
++            {b.can_post_to_room && <Button variant="outline" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void postToRoom(b)}>{t("Post to room")}</Button>}
++          </div>
++        ))}
++        <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1">
++          <div><div className="text-[11px] text-zinc-400">{t("Charges posted")}</div><div className="font-semibold tabular-nums">{money(sums.charges)}</div></div>
++          <div><div className="text-[11px] text-zinc-400">{t("Paid")}</div><div className="font-semibold tabular-nums text-emerald-700">{money(sums.paid)}</div></div>
++          <div><div className="text-[11px] text-zinc-400">{t("Balance now")}</div><div className={cn("font-semibold tabular-nums", sums.balance > 0.009 ? "text-rose-600" : "text-zinc-500")}>{money(sums.balance)}</div></div>
++        </div>
++      </section>
++
++      {/* forms opened by the action bar */}
++      {open === "post" && (
++        <section className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
++          <h3 className="text-sm font-semibold text-zinc-700">{t("Post a charge")}</h3>
++          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[9rem_1fr_7rem_auto]">
++            <label className="block text-xs"><span className="mb-0.5 block text-zinc-500">{t("Type")}</span>
++              <select className={inputCls} value={post.type} onChange={(e) => setPost({ ...post, type: e.target.value })}>{TYPES.map((x) => <option key={x} value={x}>{t(x)}</option>)}</select></label>
++            <label className="block text-xs"><span className="mb-0.5 block text-zinc-500">{t("What for")}</span>
++              <input className={inputCls} value={post.desc} placeholder={t("e.g. Room service dinner")} onChange={(e) => setPost({ ...post, desc: e.target.value })} /></label>
++            <label className="block text-xs"><span className="mb-0.5 block text-zinc-500">{t("Amount (before tax)")}</span>
++              <input className={cn(inputCls, "tabular-nums")} type="number" min="0" value={post.amount} onChange={(e) => setPost({ ...post, amount: e.target.value })} /></label>
++            <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={post.alcohol} onChange={(e) => setPost({ ...post, alcohol: e.target.checked })} />{t("Alcohol")}</label>
++          </div>
++          <div className="flex flex-wrap items-center gap-2">
++            {openFolios.length > 1 && (
++              <select className={cn(inputCls, "w-auto")} value={post.folio} onChange={(e) => setPost({ ...post, folio: e.target.value })}>
++                {openFolios.map((f) => <option key={f.folio} value={f.folio}>{f.folio_type === "Guest" ? t("Guest folio") : t("Company folio")} · {f.folio}</option>)}
++              </select>
++            )}
++            <Button disabled={busy || !(Number(post.amount) > 0) || !(post.folio || guestFolio)}
++              onClick={() => act(() => call("kamra.api.add_folio_charge", {
++                folio: post.folio || guestFolio, charge_type: post.type, description: post.desc.trim() || post.type,
++                amount: Number(post.amount), gst_rate: post.type === "Food & Beverage" || post.type === "Minibar" ? 0 : (d.services_gst ?? 0), is_alcohol: post.alcohol ? 1 : 0,
++              }), () => setPost({ ...post, desc: "", amount: "", alcohol: false }))}>
++              {t("Post")}
++            </Button>
++            <span className="text-xs text-zinc-500">{t("Dated today. Tax is added by the hotel's rules.")}</span>
++          </div>
++        </section>
++      )}
++
++      {open === "pay" && (
++        <section className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
++          <h3 className="text-sm font-semibold text-zinc-700">{t("Take payment")}</h3>
++          {!d.till_open && <TillCard till={d.till} onOpened={() => void load()} purpose={t("to take the payment")} />}
++          {pays.map((p) => (
++            <div key={p.id} className="grid grid-cols-[1fr_7rem_auto] items-end gap-2 sm:grid-cols-[9rem_8rem_1fr_auto]">
++              <label className="block text-xs"><span className="mb-0.5 block text-zinc-500">{t("Payment mode")}</span>
++                <select className={inputCls} value={p.mode} onChange={(e) => setPays((l) => l.map((x) => x.id === p.id ? { ...x, mode: e.target.value } : x))}>
++                  {d.payment_modes.map((m) => <option key={m} value={m}>{t(m)}</option>)}</select></label>
++              <label className="block text-xs"><span className="mb-0.5 block text-zinc-500">{t("Amount")}</span>
++                <input className={cn(inputCls, "tabular-nums")} type="number" min="0" value={p.amount} onChange={(e) => setPays((l) => l.map((x) => x.id === p.id ? { ...x, amount: e.target.value } : x))} /></label>
++              <label className="col-span-2 block text-xs sm:col-span-1"><span className="mb-0.5 block text-zinc-500">{t("Reference (required)")}</span>
++                <input className={inputCls} value={p.reference} onChange={(e) => setPays((l) => l.map((x) => x.id === p.id ? { ...x, reference: e.target.value } : x))} /></label>
++              <button type="button" className="mb-1 rounded px-2 text-zinc-500 hover:bg-zinc-100 disabled:opacity-30" disabled={pays.length < 2}
++                onClick={() => setPays((l) => l.filter((x) => x.id !== p.id))} aria-label={t("Remove payment line")}>&times;</button>
++              {isCard(p.mode) && <div className="col-span-full"><CardNetworkPicker network={p.network} last4={p.last4} onChange={(patch) => setPays((l) => l.map((x) => x.id === p.id ? { ...x, ...patch } : x))} /></div>}
++            </div>
++          ))}
++          <div className="flex flex-wrap items-center gap-3 text-xs">
++            <button type="button" className="font-medium text-brand-700 hover:underline"
++              onClick={() => setPays((l) => [...l, { id: newIdempotencyKey(), mode: d.payment_modes.find((m) => !l.some((x) => x.mode === m)) ?? d.payment_modes[0], amount: "", reference: "" }])}>
++              {t("+ Add another payment mode")}
++            </button>
++            <span className="tabular-nums text-zinc-600">{t("Entered")} {money(pays.reduce((s, p) => s + (Number(p.amount) || 0), 0))} · {t("Balance now")} {money(guestBal)}</span>
++          </div>
++          {payProblem && <p className="text-xs text-amber-700">{payProblem}</p>}
++          <Button disabled={busy || !d.till_open || !!payProblem || !guestFolio}
++            onClick={() => act(() => call("kamra.api.add_folio_payments", {
++              payments: pays.map((p) => ({
++                folio: guestFolio, mode: p.mode, amount: Number(p.amount), reference: p.reference.trim(), kind: "Payment",
++                idempotency_key: `${p.id}:${guestFolio}`, ...cardArgs(p.mode, p.network, p.last4),
++              })),
++            }), () => { setPays([]); setOpen(null) })}>
++            {t("Record payment")}
++          </Button>
++        </section>
++      )}
++
++      {open === "disc" && guestFolio && (
++        <section className="rounded-xl border border-zinc-200 bg-zinc-50 p-3">
++          <h3 className="mb-1.5 text-sm font-semibold text-zinc-700">{t("Discount")}</h3>
++          <FolioDiscount folio={guestFolio}
++            act={async (fn) => { setError(null); try { await fn() } catch (e) { setError(serverError(e)) } }}
++            onPosted={() => { setOpen(null); void load(); onChanged() }} />
++        </section>
++      )}
++
++      {open === "allow" && finance && (
++        <section className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
++          <h3 className="text-sm font-semibold text-zinc-700">{t("Allowance")} <span className="font-normal text-zinc-500">· {t("writes off part of the bill, dated today")}</span></h3>
++          <div className="flex flex-wrap items-end gap-2">
++            <label className="block text-xs"><span className="mb-0.5 block text-zinc-500">{t("Amount")}</span>
++              <input className={cn(inputCls, "w-32 tabular-nums")} type="number" min="0" value={allow.amount} onChange={(e) => setAllow({ ...allow, amount: e.target.value })} /></label>
++            <label className="block min-w-0 flex-1 text-xs"><span className="mb-0.5 block text-zinc-500">{t("Reason (required)")}</span>
++              <input className={inputCls} value={allow.reason} onChange={(e) => setAllow({ ...allow, reason: e.target.value })} /></label>
++            <Button disabled={busy || !(Number(allow.amount) > 0) || !allow.reason.trim() || !guestFolio}
++              onClick={() => act(() => call("kamra.api.post_allowance", { folio: guestFolio, amount: Number(allow.amount), reason: allow.reason.trim() }),
++                () => { setAllow({ amount: "", reason: "" }); setOpen(null) })}>
++              {t("Post allowance")}
++            </Button>
++          </div>
++        </section>
++      )}
++
++      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
++
++      {/* pinned action bar */}
++      <div className="sticky bottom-0 z-10 -mx-6 flex flex-wrap items-center gap-2 border-t border-zinc-200 bg-white px-6 py-2.5">
++        <Button disabled={busy} onClick={() => openForm("post")}>+ {t("Post a charge")}</Button>
++        <Button variant="outline" disabled={busy} onClick={() => openForm("pay")}>{t("Take payment")}</Button>
++        <Button variant="outline" disabled={busy} onClick={onCheckOut}>{t("Check out")}</Button>
++        <span className="flex-1" />
++        <span className="relative">
++          <Button variant="outline" onClick={() => setMenu((m) => !m)}>{t("More")} ▾</Button>
++          {menu && (
++            <span className="absolute bottom-full end-0 z-20 mb-1 grid min-w-60 gap-0.5 rounded-xl border border-zinc-200 bg-white p-1.5 text-start shadow-xl">
++              <button type="button" className="rounded-lg px-2.5 py-1.5 text-start text-sm hover:bg-zinc-50" onClick={() => openForm("disc")}>
++                {t("Discount")}<span className="block text-xs text-zinc-400">{t("off the room nights, with a reason")}</span>
++              </button>
++              <button type="button" disabled={!finance}
++                className="rounded-lg px-2.5 py-1.5 text-start text-sm hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50" onClick={() => openForm("allow")}>
++                {t("Allowance")}<span className="block text-xs text-zinc-400">{finance ? t("write off part of the bill") : t("Finance or manager only")}</span>
++              </button>
++              <a className="rounded-lg px-2.5 py-1.5 text-sm hover:bg-zinc-50" href={`/api/method/sr_customisation.invoice_pdf.download?folio=${encodeURIComponent(guestFolio)}`} target="_blank" rel="noreferrer">
++                {t("Show bill to guest (PDF)")}<span className="block text-xs text-zinc-400">{t("the bill as it stands, no internal notes")}</span>
++              </a>
++            </span>
++          )}
++        </span>
++      </div>
++    </div>
++  )
++}
