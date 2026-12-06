@@ -316,6 +316,8 @@ override_whitelisted_methods = {
 
 doc_events = {
 	"Corporate Account": {"validate": "sr_customisation.gst.corporate_validate"},
+	"Folio": {"validate": "sr_customisation.card_expiry.attach_folio"},
+	"POS Order": {"validate": "sr_customisation.card_expiry.attach"},
 	"Reservation": {
 		"before_validate": "sr_customisation.rates.inject_agreed_rate",
 		"validate": ["sr_customisation.rates.apply_complimentary", "sr_customisation.room_ready.validate"],

@@ -294,6 +294,7 @@ def create_booking(**kw):
 
 @frappe.whitelist(methods=["POST"])
 def walk_in(**kw):
+	kw.pop("payment_card_expiry", None)  # read from the request by card_expiry; Kamra's walk_in does not take it
 	_single(kw, enforce=True)
 	try:
 		return kamra_api.walk_in(**kw)

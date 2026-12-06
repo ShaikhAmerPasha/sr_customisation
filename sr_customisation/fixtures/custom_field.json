@@ -380,5 +380,27 @@
   "label": "Complimentary reason",
   "insert_after": "sr_comp_by",
   "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Folio Payment-sr_card_expiry",
+  "dt": "Folio Payment",
+  "fieldname": "sr_card_expiry",
+  "fieldtype": "Data",
+  "label": "Card expiry (MM/YY)",
+  "insert_after": "card_last4",
+  "read_only": 1,
+  "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "POS Order-sr_card_expiry",
+  "dt": "POS Order",
+  "fieldname": "sr_card_expiry",
+  "fieldtype": "Data",
+  "label": "Card expiry (MM/YY)",
+  "insert_after": "card_last4",
+  "read_only": 1,
+  "module": "SR Customisation"
  }
 ]

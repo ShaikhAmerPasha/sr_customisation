@@ -20,6 +20,7 @@ def apply(*_args, **_kwargs):
 			return
 		_patch_id_numbers()
 		_patch_room_move_price()
+		_patch_card_expiry()
 		_done = True  # only after both patches are in; a failed import is retried on the next request
 
 
@@ -68,3 +69,65 @@ def _patch_room_move_price():
 
 	_move_price._sr = True
 	api._move_price = _move_price
+
+
+def _patch_card_expiry():
+	"""Every card payment carries the card's expiry (see card_expiry.py). Wraps the two entry points that take one.
+
+	The wrappers are whitelisted as the originals were, so the web routes keep working; Kamra's own Python callers
+	(the batch of payments, a walk-in's payment, a group settlement) look the function up by name when they run and
+	so reach the wrapper too.
+	"""
+	import functools
+
+	import frappe
+	from kamra import api, pos
+
+	from sr_customisation.card_expiry import hold, release
+
+	def wrap(mod, name, row_of, methods=None):
+		original = getattr(mod, name)
+		if getattr(original, "_sr", False):
+			return
+
+		@frappe.whitelist(methods=methods)
+		@functools.wraps(original)
+		def wrapper(*a, **kw):
+			mode, network, row = row_of(a, kw)
+			hold(mode, network, **row)
+			try:
+				return original(*a, **kw)
+			finally:
+				release()
+
+		wrapper._sr = True
+		setattr(mod, name, wrapper)
+
+	def folio_row(a, kw):
+		g = lambda i, k: kw[k] if k in kw else (a[i] if len(a) > i else None)  # noqa: E731
+		return g(1, "mode"), kw.get("card_network"), {
+			"folio": g(0, "folio"), "reference": kw.get("reference"), "amount": g(2, "amount"),
+			"idempotency_key": kw.get("idempotency_key")}
+
+	def pos_row(a, kw):
+		return (kw["mode"] if "mode" in kw else (a[1] if len(a) > 1 else None)), kw.get("card_network"), {}
+
+	def walk_in_card(original):
+		"""A walk-in that goes on to check-in takes its money through record_advance, and Kamra's walk_in does not hand it
+		the card type or last 4 digits it was given. Take them from the walk-in request so the payment keeps them."""
+		@frappe.whitelist(methods=["POST"])
+		@functools.wraps(original)
+		def record_advance(*a, **kw):
+			fd = frappe.form_dict
+			if not kw.get("card_network") and fd.get("payment_card_network"):
+				kw["card_network"] = fd.get("payment_card_network")
+				kw.setdefault("card_last4", fd.get("payment_card_last4"))
+			return original(*a, **kw)
+
+		record_advance._sr = True
+		return record_advance
+
+	if not getattr(api.record_advance, "_sr", False):
+		api.record_advance = walk_in_card(api.record_advance)
+	wrap(api, "add_folio_payment", folio_row)  # whitelisted for any method, as Kamra has it
+	wrap(pos, "pay_order", pos_row, methods=["POST"])
