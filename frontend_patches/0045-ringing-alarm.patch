@@ -1,0 +1,148 @@
+diff --git a/frontend/src/AppShell.tsx b/frontend/src/AppShell.tsx
+index 6bb0396..e704f72 100644
+--- a/frontend/src/AppShell.tsx
++++ b/frontend/src/AppShell.tsx
+@@ -54,6 +54,7 @@ import AlertSettings from "./components/AlertSettings"
+ import TopNav from "./components/TopNav"
+ import { useNavLayout } from "./lib/srNav"
+ import NotificationHost from "./components/NotificationHost"
++import RingingHost from "./components/RingingHost"
+ import NotificationBell from "./components/NotificationBell"
+ import CashierPinDialog from "./components/CashierPinDialog"
+ import { useCashierAuth } from "./lib/cashierAuth"
+@@ -680,6 +681,7 @@ export default function AppShell() {
+     // content scrolls; everything else keeps normal page flow.
+     <div className={cn("flex min-h-screen flex-col", floor && "lg:h-screen")}>
+       <NotificationHost />
++      <RingingHost />
+       {demoMode && !kiosk && (
+         <div className="bg-amber-500 px-4 py-1.5 text-center text-xs font-medium text-amber-950">
+           {t("Shared playground, not your hotel. Data is wiped every night.")}
+diff --git a/frontend/src/components/RingingHost.tsx b/frontend/src/components/RingingHost.tsx
+new file mode 100644
+index 0000000..39b0de0
+--- /dev/null
++++ b/frontend/src/components/RingingHost.tsx
+@@ -0,0 +1,122 @@
++import { useCallback, useEffect, useRef, useState } from "react"
++import { AlarmClock } from "lucide-react"
++import { call, getCurrentProperty } from "../lib/api"
++import { serverError } from "../lib/resource"
++import { previewSound } from "../lib/sound"
++import { useT } from "../lib/i18n"
++import { Button } from "./ui/button"
++
++interface Ring {
++  row: string
++  reservation: string
++  kind: string
++  department: string
++  instruction: string
++  room: string
++  guest: string
++  due_at: string
++  minutes_late: number
++}
++
++/* SR: the alarm for timed requests (wake-up call, early breakfast, airport pickup). When one is due and still Open,
++   this card stays on every desk screen and the sound repeats until someone presses Stop (marks it Done) or Snooze
++   (it rings again after 5 or 10 minutes). The server decides what is ringing, so a Stop on one PC silences the
++   others at their next check. Rings only while a desk page is open; a browser needs one touch of the page first
++   before it will play any sound. */
++const CHECK_MS = 10_000
++const REPEAT_MS = 5_000
++
++export default function RingingHost() {
++  const { t } = useT()
++  const tRef = useRef(t)
++  tRef.current = t
++  const [rings, setRings] = useState<Ring[]>([])
++  const [error, setError] = useState<string | null>(null)
++  const [busy, setBusy] = useState<string | null>(null)
++  const denied = useRef(false) // this user does not follow instructions: never ask again
++  const gone = useRef<Set<string>>(new Set()) // answered here a moment ago: hide until the server agrees
++
++  const seq = useRef({ sent: 0, applied: 0 }) // a slow old answer must not undo a newer one
++  const check = useCallback(async () => {
++    if (denied.current) return
++    const mine = ++seq.current.sent
++    try {
++      const rows = await call<Ring[]>("sr_customisation.reminders.ringing", { property: getCurrentProperty() })
++      if (mine < seq.current.applied) return
++      seq.current.applied = mine
++      const live = new Set(rows.map((r) => r.row))
++      gone.current.forEach((k) => { if (!live.has(k)) gone.current.delete(k) })
++      setRings(rows.filter((r) => !gone.current.has(r.row)))
++    } catch (e) {
++      if (/permission|not permitted|403/i.test(serverError(e))) denied.current = true
++    }
++  }, [])
++
++  useEffect(() => {
++    void check()
++    const timer = window.setInterval(() => void check(), CHECK_MS)
++    return () => window.clearInterval(timer)
++  }, [check])
++
++  // the sound repeats while anything rings
++  const any = rings.length > 0
++  useEffect(() => {
++    if (!any) return
++    previewSound()
++    const timer = window.setInterval(() => previewSound(), REPEAT_MS)
++    return () => window.clearInterval(timer)
++  }, [any])
++
++  // the tab title flashes so a request is seen from another window
++  useEffect(() => {
++    if (!any) return
++    const was = document.title
++    const label = `⏰ ${tRef.current("Request due")}`
++    let on = false
++    const timer = window.setInterval(() => { on = !on; document.title = on ? label : was }, 1000)
++    return () => { window.clearInterval(timer); document.title = was }
++  }, [any])
++
++  async function answer(r: Ring, how: "stop" | number) {
++    setBusy(r.row)
++    setError(null)
++    try {
++      if (how === "stop") await call("kamra.api.set_stay_instruction_status", { reservation: r.reservation, row: r.row, status: "Done" })
++      else await call("sr_customisation.reminders.snooze", { reservation: r.reservation, row: r.row, minutes: how })
++      gone.current.add(r.row)
++      setRings((l) => l.filter((x) => x.row !== r.row))
++    } catch (e) {
++      setError(serverError(e))
++    } finally {
++      setBusy(null)
++    }
++  }
++
++  if (!any) return null
++  return (
++    <div className="fixed inset-x-0 top-4 z-[80] mx-auto flex w-[28rem] max-w-[calc(100vw-2rem)] flex-col gap-2" role="alertdialog" aria-label={t("Request due")}>
++      {rings.map((r) => (
++        <div key={r.row} className="animate-pulse rounded-xl border-2 border-rose-400 bg-white p-3 shadow-2xl">
++          <div className="flex items-start gap-2">
++            <AlarmClock className="mt-0.5 size-6 shrink-0 text-rose-600" aria-hidden />
++            <div className="min-w-0 flex-1">
++              <p className="text-base font-semibold text-zinc-900">
++                {r.kind}{r.room ? ` · ${t("Room")} ${r.room}` : ""}
++              </p>
++              <p className="text-sm text-zinc-600">
++                {[r.guest, `${t("due")} ${r.due_at.slice(11)}`, r.minutes_late > 0 ? t("{n} min late", { n: r.minutes_late }) : ""].filter(Boolean).join(" · ")}
++              </p>
++              {r.instruction && <p className="mt-0.5 text-sm text-zinc-800">{r.instruction}</p>}
++            </div>
++          </div>
++          <div className="mt-2 flex flex-wrap gap-2">
++            <Button className="px-3 py-1.5 text-sm" disabled={busy === r.row} onClick={() => void answer(r, "stop")}>{t("Stop")}</Button>
++            <Button variant="outline" className="px-3 py-1.5 text-sm" disabled={busy === r.row} onClick={() => void answer(r, 5)}>{t("Snooze 5 min")}</Button>
++            <Button variant="outline" className="px-3 py-1.5 text-sm" disabled={busy === r.row} onClick={() => void answer(r, 10)}>{t("Snooze 10 min")}</Button>
++          </div>
++        </div>
++      ))}
++      {error && <p className="rounded-md bg-white p-2 text-xs text-rose-700 shadow" role="alert">{error}</p>}
++    </div>
++  )
++}

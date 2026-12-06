@@ -425,5 +425,16 @@
   "insert_after": "notes",
   "default": "0",
   "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Stay Instruction-sr_snooze_until",
+  "dt": "Stay Instruction",
+  "fieldname": "sr_snooze_until",
+  "fieldtype": "Datetime",
+  "label": "Snoozed until",
+  "insert_after": "sr_alerts_sent",
+  "read_only": 1,
+  "module": "SR Customisation"
  }
 ]
