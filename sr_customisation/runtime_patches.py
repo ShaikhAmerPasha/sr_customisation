@@ -22,6 +22,7 @@ def apply(*_args, **_kwargs):
 		_patch_room_move_price()
 		_patch_card_expiry()
 		_patch_room_counts()
+		_patch_youth_ids()
 		_done = True  # only after both patches are in; a failed import is retried on the next request
 
 
@@ -158,3 +159,31 @@ def _patch_room_counts():
 
 	count._sr = True
 	Database.count = count
+
+
+def _patch_youth_ids():
+	"""Youth (12-17) are not asked for an ID as if they were unnamed adults.
+
+	Kamra counts `adults` and asks for one ID per adult ("1 more adult"). Our `adults` also holds the youth, so the
+	list is worked out with the youth taken off. A youth named with an age under 18 is already exempt in Kamra's
+	own rule; one named without an age is asked for like anyone else.
+	"""
+	from kamra import checkin
+
+	original = checkin._ids
+	if getattr(original, "_sr", False):
+		return
+
+	def _ids(res, guest):
+		youth = int(res.get("sr_youth") or 0)
+		if not youth:
+			return original(res, guest)
+		adults = res.adults
+		res.adults = max(1, int(adults or 0) - youth)
+		try:
+			return original(res, guest)
+		finally:
+			res.adults = adults
+
+	_ids._sr = True
+	checkin._ids = _ids

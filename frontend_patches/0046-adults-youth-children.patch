@@ -1,5 +1,5 @@
 diff --git a/frontend/src/components/BookingDialog.tsx b/frontend/src/components/BookingDialog.tsx
-index f407da4..1b3e90e 100644
+index f407da4..f2af158 100644
 --- a/frontend/src/components/BookingDialog.tsx
 +++ b/frontend/src/components/BookingDialog.tsx
 @@ -49,6 +49,7 @@ interface CompanyCredit {
@@ -76,7 +76,7 @@ index f407da4..1b3e90e 100644
                  <div>
                    <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{t("Stay type")}</span>
                  <div
-@@ -1914,22 +1923,33 @@ export function BookingDialog(props: {
+@@ -1914,22 +1923,36 @@ export function BookingDialog(props: {
                        </Field>
                      </>
                    )}
@@ -107,12 +107,15 @@ index f407da4..1b3e90e 100644
 +                    <input
 +                      type="number"
 +                      min={0}
++                      max={adultsCap ? Math.max(0, adultsCap - (form.adults - youth)) : undefined}
++                      title={adultsCap ? t("This room sleeps {n} adults in all, youth included", { n: adultsCap }) : undefined}
 +                      className={inputCls}
 +                      value={youth}
 +                      onChange={(e) => {
-+                        const y = Math.max(0, Math.floor(Number(e.target.value) || 0))
-+                        const total = clampGuests(form.adults - youth + y, 1 + y, adultsCap)
-+                        setForm((f) => ({ ...f, youth: Math.min(y, total - 1), adults: total }))
++                        // never at the cost of the adults already typed: the room's limit caps the youth
++                        const base = form.adults - youth
++                        const y = Math.min(Math.max(0, Math.floor(Number(e.target.value) || 0)), adultsCap ? Math.max(0, adultsCap - base) : 1e6)
++                        setForm((f) => ({ ...f, youth: y, adults: base + y }))
 +                      }}
 +                    />
 +                  </Field>
@@ -120,7 +123,7 @@ index f407da4..1b3e90e 100644
                      <input
                        type="number"
                        min={0}
-@@ -2262,9 +2282,9 @@ export function BookingDialog(props: {
+@@ -2262,9 +2285,9 @@ export function BookingDialog(props: {
                  {!walkIn && (<>
                  {moreRooms.length > 0 && (
                    <div className="overflow-x-auto rounded-md border border-zinc-200">
@@ -132,7 +135,7 @@ index f407da4..1b3e90e 100644
                      </div>
                      {moreRooms.map((r, i) => {
                        const rt = options?.room_types.find((o) => o.name === r.room_type)
-@@ -2274,7 +2294,7 @@ export function BookingDialog(props: {
+@@ -2274,7 +2297,7 @@ export function BookingDialog(props: {
                        const upd = (patch: Partial<ExtraRoom>) =>
                          setMoreRooms((rs) => rs.map((x, j) => (j === i ? { ...x, ...patch } : x)))
                        return (
@@ -141,7 +144,7 @@ index f407da4..1b3e90e 100644
                            <span className="text-xs text-zinc-400">{i + 2}</span>
                            <select
                              className={inputCls}
-@@ -2305,11 +2325,22 @@ export function BookingDialog(props: {
+@@ -2305,11 +2328,23 @@ export function BookingDialog(props: {
                              onChange={(e) => upd({ count: Math.min(50, Math.max(1, Math.floor(Number(e.target.value) || 1))) })}
                            />
                            <input
@@ -160,14 +163,15 @@ index f407da4..1b3e90e 100644
 +                            className={inputCls}
 +                            value={r.youth}
 +                            onChange={(e) => {
-+                              const y = Math.max(0, Math.floor(Number(e.target.value) || 0))
-+                              const total = clampGuests(r.adults - r.youth + y, 1 + y, sleeps(rt, "adults"))
-+                              upd({ youth: Math.min(y, total - 1), adults: total })
++                              const base = r.adults - r.youth
++                              const cap = sleeps(rt, "adults")
++                              const y = Math.min(Math.max(0, Math.floor(Number(e.target.value) || 0)), cap ? Math.max(0, cap - base) : 1e6)
++                              upd({ youth: y, adults: base + y })
 +                            }}
                            />
                            <input className={inputCls + " bg-zinc-50 text-zinc-500"} readOnly tabIndex={-1} value={sys ? inr(sys) : ""} aria-label={t("System rate")} />
                            <input
-@@ -2355,6 +2386,7 @@ export function BookingDialog(props: {
+@@ -2355,6 +2390,7 @@ export function BookingDialog(props: {
                        {
                          room_type: form.room_type,
                          adults: 2,
