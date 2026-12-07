@@ -2,8 +2,7 @@ diff --git a/frontend/src/components/PostRoomCharge.tsx b/frontend/src/component
 new file mode 100644
 index 0000000..2e5ffee
 --- /dev/null
-+++ b/frontend/src/components/PostRoomCharge.tsx
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,56 @@
 +import { useState } from "react"
 +import { Receipt } from "lucide-react"
 +import { call } from "../lib/api"
@@ -16,9 +15,11 @@ index 0000000..2e5ffee
 +export default function PostRoomCharge(props: { reservation: string; disabled?: boolean; onDone: () => void }) {
 +  const { t } = useT()
 +  const [busy, setBusy] = useState(false)
++  const [confirming, setConfirming] = useState(false)
 +  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 +
 +  async function post() {
++    setConfirming(false)
 +    setBusy(true)
 +    setMsg(null)
 +    try {
@@ -39,10 +40,19 @@ index 0000000..2e5ffee
 +
 +  return (
 +    <>
-+      <Button variant="outline" disabled={busy || props.disabled} onClick={() => void post()}
-+        title={t("Put tonight's room charge on the folio now, before night audit")}>
-+        <Receipt className="size-4" />{t("Post room charge now")}
-+      </Button>
++      {!msg?.ok && !confirming && (
++        <Button variant="outline" disabled={busy || props.disabled} onClick={() => setConfirming(true)}
++          title={t("Put tonight's room charge on the folio now, before night audit")}>
++          <Receipt className="size-4" />{t("Post room charge now")}
++        </Button>
++      )}
++      {confirming && (
++        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
++          <span>{t("Post today's room charge to the folio?")}</span>
++          <Button disabled={busy} onClick={() => void post()}>{t("Yes, post")}</Button>
++          <Button variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>{t("Cancel")}</Button>
++        </div>
++      )}
 +      {msg && (
 +        <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "w-full text-xs text-emerald-800" : "w-full text-xs text-rose-700"}>{msg.text}</p>
 +      )}

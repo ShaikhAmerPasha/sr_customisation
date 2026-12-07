@@ -1,0 +1,23 @@
+--- a/frontend/src/screens/FolioView.tsx
++++ b/frontend/src/screens/FolioView.tsx
+@@ -1441,7 +1441,7 @@ export function FolioView() {
+                   </select>
+                   <input className={`${inputCls} flex-1`} placeholder={t("Reason (required - e.g. deposit returned)")}
+                     value={refund.reason} onChange={(e) => setRefund({ ...refund, reason: e.target.value })} />
+-                  <Button variant="outline" className="text-rose-600" disabled={busy || !refund.amount || !refund.reason.trim()}
++                  <Button variant="outline" className="text-rose-600" disabled={busy || !refund.amount || Number(refund.amount) <= 0 || Number(refund.amount) > Math.max(0, -folio.balance) || !refund.reason.trim()}
+                     onClick={() => act(async () => {
+                       await call("kamra.api.refund_folio_payment", withPin({
+                         folio: folio.name, amount: Number(refund.amount),
+@@ -1452,6 +1452,11 @@ export function FolioView() {
+                     {t("Refund")}
+                   </Button>
+                   <Button variant="ghost" onClick={() => setRefund(null)}>✕</Button>
++                  {Number(refund.amount) > Math.max(0, -folio.balance) && (
++                    <p className="basis-full text-xs font-medium text-rose-600">
++                      {t("Cannot refund more than {amt} owed on this folio.", { amt: `${cur()}${fmtAmount(Math.max(0, -folio.balance))}` })}
++                    </p>
++                  )}
+                 </div>
+               ) : folio.balance < 0 && (
+                 /* only money the guest is owed goes back; a guest who still
