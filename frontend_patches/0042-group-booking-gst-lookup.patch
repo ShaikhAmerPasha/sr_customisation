@@ -1,6 +1,8 @@
+diff --git a/frontend/src/components/GroupBookingDialog.tsx b/frontend/src/components/GroupBookingDialog.tsx
+index 826853a..6ed052f 100644
 --- a/frontend/src/components/GroupBookingDialog.tsx
 +++ b/frontend/src/components/GroupBookingDialog.tsx
-@@ -139,6 +139,11 @@
+@@ -139,6 +139,11 @@ export default function GroupBookingDialog(props: {
    const { t } = useT()
    const today = ymd(new Date())
    const [options, setOptions] = useState<BookingOptions | null>(null)
@@ -12,7 +14,7 @@
    const [busy, setBusy] = useState(false)
    const [error, setError] = useState<string | null>(null)
    const [notice, setNotice] = useState<string | null>(null)
-@@ -237,6 +242,44 @@
+@@ -237,6 +242,44 @@ export default function GroupBookingDialog(props: {
  
    const typeName = (rt: string) =>
      options?.room_types.find((x) => x.name === rt)?.room_type_name ?? rt
@@ -57,7 +59,7 @@
    const byMain = g.payer === "main"
  
    const blockedByType: Record<string, number> = {}
-@@ -602,6 +645,28 @@
+@@ -602,6 +645,28 @@ export default function GroupBookingDialog(props: {
                    </select>
                  </label>
                )}

@@ -1,5 +1,5 @@
 diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
-index 0ac094f..bcb93a2 100644
+index c99dc9b..c99304a 100644
 --- a/frontend/src/App.tsx
 +++ b/frontend/src/App.tsx
 @@ -84,6 +84,7 @@ const KitchenPrinters = lazy(() => import("./screens/KitchenPrinters"))
@@ -10,7 +10,7 @@ index 0ac094f..bcb93a2 100644
  const CalendarView = lazy(() =>
    import("./components/CalendarView").then((m) => ({ default: m.CalendarView })),
  )
-@@ -229,6 +230,7 @@ export default function App() {
+@@ -227,6 +228,7 @@ export default function App() {
              path="reservations/:name"
              element={<ReservationRoute list={<ConfiguredScreen config="reservationsConfig" />} />}
            />

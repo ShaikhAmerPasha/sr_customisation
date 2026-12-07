@@ -1,21 +1,8 @@
---- a/frontend/src/components/ui/sheet.tsx
-+++ b/frontend/src/components/ui/sheet.tsx
-@@ -1,3 +1,4 @@
-+import { useBackToClose } from "../../lib/srBack"
- import { useEffect } from "react"
- import { X } from "lucide-react"
- import { Button } from "./button"
-@@ -19,6 +20,7 @@
-   compact?: boolean
- }) {
-   useUILanguage()
-+  useBackToClose(props.onClose)
-   useEffect(() => {
-     const onKey = (e: KeyboardEvent) => {
-       if (e.key === "Escape") props.onClose()
+diff --git a/frontend/src/components/SrFullBill.tsx b/frontend/src/components/SrFullBill.tsx
+index b297a3e..8b4726e 100644
 --- a/frontend/src/components/SrFullBill.tsx
 +++ b/frontend/src/components/SrFullBill.tsx
-@@ -4,6 +4,7 @@
+@@ -4,6 +4,7 @@ import { X } from "lucide-react"
  import { call } from "../lib/api"
  import { serverError } from "../lib/resource"
  import { useT } from "../lib/i18n"
@@ -23,7 +10,7 @@
  import SrOrderItems from "./SrOrderItems"
  
  interface Line {
-@@ -43,6 +44,7 @@
+@@ -43,6 +44,7 @@ export default function SrFullBill(props: {
    onClose: () => void
  }) {
    const { t } = useT()
@@ -31,104 +18,26 @@
    const [error, setError] = useState<string | null>(null)
    const pdf = `/api/method/sr_customisation.bill_draft.download?reservation=${encodeURIComponent(props.reservation)}`
    const btn = "rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-center text-xs font-medium text-zinc-800 hover:border-brand-600"
---- a/frontend/src/screens/EndOfDayWizard.tsx
-+++ b/frontend/src/screens/EndOfDayWizard.tsx
-@@ -20,6 +20,8 @@
- import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
- import { call } from "../lib/api"
- import CheckOutDialog from "../components/CheckOutDialog"
-+import ReservationDetail from "./ReservationDetail"
-+import { Sheet } from "../components/ui/sheet"
- import CheckInDialog from "../components/CheckInDialog"
- import NoShowDialog from "../components/NoShowDialog"
- import {
-@@ -164,11 +166,13 @@
-   no_shows: "Repeated no-shows",
- }
- 
-+// SR: a confirmation number opens that reservation in a panel on this page (set by the page below)
-+let openStay: (reservation: string) => void = () => {}
- const resLink = (r: CheckItem) =>
-   r.reservation ? (
--    <Link className="font-medium text-brand-700 hover:underline" to={`/reservations?q=${encodeURIComponent(String(r.reservation))}`}>
-+    <button type="button" className="text-start font-medium text-brand-700 hover:underline" onClick={() => openStay(String(r.reservation))}>
-       {String(r.reservation)}
--    </Link>
-+    </button>
-   ) : (
-     "-"
-   )
-@@ -413,7 +417,6 @@
- 
- export default function EndOfDayWizard() {
-   const { t } = useT()
--  const navigate = useNavigate()
-   const { property: rawProperty = "" } = useParams()
-   const property = decodeURIComponent(rawProperty)
-   const [params, setParams] = useSearchParams()
-@@ -443,6 +446,11 @@
- 
-   // check-out opens the guided check-out sheet (settle, credit, invoice)
-   const [checkingOut, setCheckingOut] = useState<string | null>(null)
-+  const [viewing, setViewing] = useState<string | null>(null)
-+  useEffect(() => {
-+    openStay = setViewing
-+    return () => { openStay = () => {} }
-+  }, [])
-   const [checkingIn, setCheckingIn] = useState<string | null>(null)
-   const [markingNoShow, setMarkingNoShow] = useState<string | null>(null)
- 
-@@ -544,24 +552,8 @@
-           />
-         )
-       case "departures_due": {
--        const zero = items.filter((r) => Math.abs(Number(r.balance ?? 0)) < 0.01)
-         return (
-           <>
--            {!state.ran && zero.length > 0 && (
--              <div className="flex justify-end">
--                <Button variant="outline" disabled={!!busy}
--                  onClick={() =>
--                    act("bulk", () =>
--                      withPin(async (pin) => {
--                        for (const r of zero)
--                          await call("kamra.ledger.quick_checkout", { reservation: r.reservation, pin })
--                      }),
--                    )
--                  }>
--                  {t("Quick check out {n} zero-balance departures", { n: zero.length })}
--                </Button>
--              </div>
--            )}
-             <StepTable
-               cols={STAY_COLS}
-               rows={items}
-@@ -569,12 +561,8 @@
-               actions={(r) =>
-                 state.ran ? null : (
-                   <div className="flex justify-end gap-1">
--                    <Button variant="outline" className="h-7 px-2 text-xs" disabled={!!busy}
--                      onClick={() => setCheckingOut(String(r.reservation))}>
--                      {t("Check out")}
--                    </Button>
-                     <Button variant="ghost" className="h-7 px-2 text-xs"
--                      onClick={() => navigate(`/reservations?q=${encodeURIComponent(String(r.reservation))}`)}>
-+                      onClick={() => setViewing(String(r.reservation))}>
-                       {t("Extend stay")}
-                     </Button>
-                   </div>
-@@ -822,6 +810,11 @@
-           }}
-         />
-       )}
-+      {viewing && (
-+        <Sheet wide title={viewing} onClose={() => { setViewing(null); void load() }}>
-+          <ReservationDetail row={{ name: viewing }} reload={() => void load()} onClose={() => { setViewing(null); void load() }} />
-+        </Sheet>
-+      )}
-       {checkingOut && (
-         <CheckOutDialog
-           reservation={checkingOut}
+diff --git a/frontend/src/components/ui/sheet.tsx b/frontend/src/components/ui/sheet.tsx
+index a0ca327..6ed5f58 100644
+--- a/frontend/src/components/ui/sheet.tsx
++++ b/frontend/src/components/ui/sheet.tsx
+@@ -1,3 +1,4 @@
++import { useBackToClose } from "../../lib/srBack"
+ import { useEffect } from "react"
+ import { X } from "lucide-react"
+ import { Button } from "./button"
+@@ -19,6 +20,7 @@ export function Sheet(props: {
+   compact?: boolean
+ }) {
+   useUILanguage()
++  useBackToClose(props.onClose)
+   useEffect(() => {
+     const onKey = (e: KeyboardEvent) => {
+       if (e.key === "Escape") props.onClose()
+diff --git a/frontend/src/lib/srBack.ts b/frontend/src/lib/srBack.ts
+new file mode 100644
+index 0000000..9bec533
 --- /dev/null
 +++ b/frontend/src/lib/srBack.ts
 @@ -0,0 +1,41 @@
@@ -173,3 +82,103 @@
 +    }
 +  }, [])
 +}
+diff --git a/frontend/src/screens/EndOfDayWizard.tsx b/frontend/src/screens/EndOfDayWizard.tsx
+index 33f68c7..37f38fc 100644
+--- a/frontend/src/screens/EndOfDayWizard.tsx
++++ b/frontend/src/screens/EndOfDayWizard.tsx
+@@ -20,6 +20,8 @@ import {
+ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
+ import { call } from "../lib/api"
+ import CheckOutDialog from "../components/CheckOutDialog"
++import ReservationDetail from "./ReservationDetail"
++import { Sheet } from "../components/ui/sheet"
+ import CheckInDialog from "../components/CheckInDialog"
+ import NoShowDialog from "../components/NoShowDialog"
+ import {
+@@ -164,11 +166,13 @@ const ANOMALY_KINDS: Record<string, string> = {
+   no_shows: "Repeated no-shows",
+ }
+ 
++// SR: a confirmation number opens that reservation in a panel on this page (set by the page below)
++let openStay: (reservation: string) => void = () => {}
+ const resLink = (r: CheckItem) =>
+   r.reservation ? (
+-    <Link className="font-medium text-brand-700 hover:underline" to={`/reservations?q=${encodeURIComponent(String(r.reservation))}`}>
++    <button type="button" className="text-start font-medium text-brand-700 hover:underline" onClick={() => openStay(String(r.reservation))}>
+       {String(r.reservation)}
+-    </Link>
++    </button>
+   ) : (
+     "-"
+   )
+@@ -413,7 +417,6 @@ const cash = (v?: string) => (v && v.trim() ? Number(v.trim().replace(/\s/g, "")
+ 
+ export default function EndOfDayWizard() {
+   const { t } = useT()
+-  const navigate = useNavigate()
+   const { property: rawProperty = "" } = useParams()
+   const property = decodeURIComponent(rawProperty)
+   const [params, setParams] = useSearchParams()
+@@ -443,6 +446,11 @@ export default function EndOfDayWizard() {
+ 
+   // check-out opens the guided check-out sheet (settle, credit, invoice)
+   const [checkingOut, setCheckingOut] = useState<string | null>(null)
++  const [viewing, setViewing] = useState<string | null>(null)
++  useEffect(() => {
++    openStay = setViewing
++    return () => { openStay = () => {} }
++  }, [])
+   const [checkingIn, setCheckingIn] = useState<string | null>(null)
+   const [markingNoShow, setMarkingNoShow] = useState<string | null>(null)
+ 
+@@ -544,24 +552,8 @@ export default function EndOfDayWizard() {
+           />
+         )
+       case "departures_due": {
+-        const zero = items.filter((r) => Math.abs(Number(r.balance ?? 0)) < 0.01)
+         return (
+           <>
+-            {!state.ran && zero.length > 0 && (
+-              <div className="flex justify-end">
+-                <Button variant="outline" disabled={!!busy}
+-                  onClick={() =>
+-                    act("bulk", () =>
+-                      withPin(async (pin) => {
+-                        for (const r of zero)
+-                          await call("kamra.ledger.quick_checkout", { reservation: r.reservation, pin })
+-                      }),
+-                    )
+-                  }>
+-                  {t("Quick check out {n} zero-balance departures", { n: zero.length })}
+-                </Button>
+-              </div>
+-            )}
+             <StepTable
+               cols={STAY_COLS}
+               rows={items}
+@@ -569,12 +561,8 @@ export default function EndOfDayWizard() {
+               actions={(r) =>
+                 state.ran ? null : (
+                   <div className="flex justify-end gap-1">
+-                    <Button variant="outline" className="h-7 px-2 text-xs" disabled={!!busy}
+-                      onClick={() => setCheckingOut(String(r.reservation))}>
+-                      {t("Check out")}
+-                    </Button>
+                     <Button variant="ghost" className="h-7 px-2 text-xs"
+-                      onClick={() => navigate(`/reservations?q=${encodeURIComponent(String(r.reservation))}`)}>
++                      onClick={() => setViewing(String(r.reservation))}>
+                       {t("Extend stay")}
+                     </Button>
+                   </div>
+@@ -822,6 +810,11 @@ export default function EndOfDayWizard() {
+           }}
+         />
+       )}
++      {viewing && (
++        <Sheet wide title={viewing} onClose={() => { setViewing(null); void load() }}>
++          <ReservationDetail row={{ name: viewing }} reload={() => void load()} onClose={() => { setViewing(null); void load() }} />
++        </Sheet>
++      )}
+       {checkingOut && (
+         <CheckOutDialog
+           reservation={checkingOut}

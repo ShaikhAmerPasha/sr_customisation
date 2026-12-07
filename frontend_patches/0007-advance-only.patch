@@ -1,6 +1,8 @@
+diff --git a/frontend/src/components/DepositPanel.tsx b/frontend/src/components/DepositPanel.tsx
+index aa185a1..6e9c3d5 100644
 --- a/frontend/src/components/DepositPanel.tsx
 +++ b/frontend/src/components/DepositPanel.tsx
-@@ -134,7 +134,7 @@
+@@ -134,7 +134,7 @@ export default function DepositPanel(props: {
    return (
      <div className="rounded-xl border border-zinc-200 bg-white p-4">
        <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -9,7 +11,7 @@
          <span
            className={
              "rounded-full px-2 py-0.5 text-xs font-medium " +
-@@ -312,7 +312,7 @@
+@@ -312,7 +312,7 @@ export default function DepositPanel(props: {
                  )}
                </div>
                <p className="text-xs text-zinc-400">
@@ -18,9 +20,11 @@
                </p>
              </div>
            )}
+diff --git a/frontend/src/screens/ReservationDetail.tsx b/frontend/src/screens/ReservationDetail.tsx
+index b62f690..8070a50 100644
 --- a/frontend/src/screens/ReservationDetail.tsx
 +++ b/frontend/src/screens/ReservationDetail.tsx
-@@ -39,6 +39,9 @@
+@@ -39,6 +39,9 @@ import ReverseCheckInPanel from "../components/ReverseCheckInPanel"
  import LinkedRecords from "../components/LinkedRecords"
  import DepositPanel from "../components/DepositPanel"
  import SecurityDepositPanel from "../components/SecurityDepositPanel"
@@ -30,7 +34,7 @@
  import RoomChangeDialog from "../components/RoomChangeDialog"
  import CheckOutDialog from "../components/CheckOutDialog"
  import CheckInDialog from "../components/CheckInDialog"
-@@ -391,10 +394,10 @@
+@@ -391,10 +394,10 @@ export default function ReservationDetail({
              : money.source === "none"
                ? translate("The booking ended without a stay - nothing is owed.")
                : money.has_folio
@@ -43,7 +47,7 @@
          </p>
        </Card>
  
-@@ -407,7 +410,7 @@
+@@ -407,7 +410,7 @@ export default function ReservationDetail({
          />
        )}
  

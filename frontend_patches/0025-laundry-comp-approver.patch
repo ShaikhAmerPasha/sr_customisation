@@ -1,6 +1,8 @@
+diff --git a/frontend/src/screens/Laundry.tsx b/frontend/src/screens/Laundry.tsx
+index deafd4d..11bcc31 100644
 --- a/frontend/src/screens/Laundry.tsx
 +++ b/frontend/src/screens/Laundry.tsx
-@@ -62,6 +62,13 @@
+@@ -62,6 +62,13 @@ export default function Laundry() {
    const { board, rates, error, busy, act, reload } = useLaundryBoard(property)
    const [rooms, setRooms] = useState<Room[]>([])
    const [tab, setTab] = useState<Tab>("board")
@@ -14,7 +16,7 @@
  
    useEffect(() => {
      listResource("Room", {
-@@ -94,6 +101,8 @@
+@@ -94,6 +101,8 @@ export default function Laundry() {
      orderType: OrderType
      houseLabel: string
      comp: boolean
@@ -23,7 +25,7 @@
    } | null>(null)
    const [returning, setReturning] = useState<{
      order: LaundryOrder
-@@ -143,6 +152,8 @@
+@@ -143,6 +152,8 @@ export default function Laundry() {
          counting.orderType,
          counting.houseLabel || null,
          counting.comp,
@@ -32,7 +34,7 @@
        )
        setCounting(null)
      })
-@@ -252,6 +263,8 @@
+@@ -252,6 +263,8 @@ export default function Laundry() {
                    orderType: (o.order_type as OrderType) || "Guest",
                    houseLabel: o.house_label || "",
                    comp: !!o.complimentary,
@@ -41,7 +43,7 @@
                  })
                }
              >
-@@ -390,6 +403,8 @@
+@@ -390,6 +403,8 @@ export default function Laundry() {
                    orderType: "Guest",
                    houseLabel: "",
                    comp: false,
@@ -50,7 +52,7 @@
                  })
                }
              >
-@@ -535,6 +550,9 @@
+@@ -535,6 +550,9 @@ export default function Laundry() {
                disabled={
                  busy ||
                  countPieces === 0 ||
@@ -60,7 +62,7 @@
                  (!counting.order &&
                    (counting.orderType === "Guest"
                      ? !counting.room
-@@ -574,6 +592,29 @@
+@@ -574,6 +592,29 @@ export default function Laundry() {
                        />
                        {t("Complimentary (don't bill the guest)")}
                      </label>
@@ -90,9 +92,11 @@
                    </>
                  ) : (
                    <input
+diff --git a/frontend/src/screens/laundry/shared.tsx b/frontend/src/screens/laundry/shared.tsx
+index aac49cc..d17d01f 100644
 --- a/frontend/src/screens/laundry/shared.tsx
 +++ b/frontend/src/screens/laundry/shared.tsx
-@@ -112,6 +112,8 @@
+@@ -112,6 +112,8 @@ export const laundryApi = {
      orderType: OrderType = "Guest",
      houseLabel: string | null = null,
      complimentary = false,
@@ -101,7 +105,7 @@
    ) =>
      call("kamra.laundry.collect_laundry", {
        property,
-@@ -122,6 +124,8 @@
+@@ -122,6 +124,8 @@ export const laundryApi = {
        order_type: orderType,
        house_label: houseLabel || null,
        complimentary: complimentary ? 1 : 0,

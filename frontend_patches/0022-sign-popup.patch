@@ -1,6 +1,8 @@
+diff --git a/frontend/src/components/SrCheckIn.tsx b/frontend/src/components/SrCheckIn.tsx
+index 33b74b7..8d8a210 100644
 --- a/frontend/src/components/SrCheckIn.tsx
 +++ b/frontend/src/components/SrCheckIn.tsx
-@@ -12,7 +12,7 @@
+@@ -12,7 +12,7 @@ import { Sheet } from "./ui/sheet"
  import { IdDocumentField } from "./IdDocumentField"
  import CheckInGuests from "./CheckInGuests"
  import SrIdCamera, { type ScanGuest, type ScanRead } from "./SrIdCamera"
@@ -9,7 +11,7 @@
  import DepositPanel from "./DepositPanel"
  import RoomChangeDialog from "./RoomChangeDialog"
  import TillCard from "./TillCard"
-@@ -569,8 +569,8 @@
+@@ -569,8 +569,8 @@ export default function SrCheckIn(props: {
                    >
                      <Printer className="size-4" aria-hidden /> {t("Print card")}
                    </a>
@@ -20,7 +22,7 @@
                    </Button>
                    <label className="flex items-center gap-1.5 text-sm">
                      <input type="checkbox" checked={onPaper} onChange={(e) => setOnPaper(e.target.checked)} />
-@@ -578,7 +578,22 @@
+@@ -578,7 +578,22 @@ export default function SrCheckIn(props: {
                    </label>
                    {flow.grc.signed && !signature && <Badge tone="brand">{t("Signed")}</Badge>}
                  </div>
@@ -44,6 +46,9 @@
                  <label className="mt-2 flex items-center gap-1.5 text-sm">
                    <input type="checkbox" checked={allowCharges} onChange={(e) => setAllowCharges(e.target.checked)} />
                    {t("Allow charges to the room (restaurant, laundry, minibar)")}
+diff --git a/frontend/src/components/SrSignDialog.tsx b/frontend/src/components/SrSignDialog.tsx
+new file mode 100644
+index 0000000..500e98d
 --- /dev/null
 +++ b/frontend/src/components/SrSignDialog.tsx
 @@ -0,0 +1,113 @@

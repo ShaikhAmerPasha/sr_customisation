@@ -1,6 +1,8 @@
+diff --git a/frontend/src/AppShell.tsx b/frontend/src/AppShell.tsx
+index 2f12ef4..6d0003d 100644
 --- a/frontend/src/AppShell.tsx
 +++ b/frontend/src/AppShell.tsx
-@@ -51,6 +51,8 @@
+@@ -51,6 +51,8 @@ import { cn } from "./lib/utils"
  import { useKiosk } from "./lib/kiosk"
  import { getSiteInfo, versionLabel } from "./lib/siteInfo"
  import AlertSettings from "./components/AlertSettings"
@@ -9,7 +11,7 @@
  import NotificationHost from "./components/NotificationHost"
  import NotificationBell from "./components/NotificationBell"
  import CashierPinDialog from "./components/CashierPinDialog"
-@@ -416,6 +418,8 @@
+@@ -416,6 +418,8 @@ export default function AppShell() {
    // co-branding: the hotel's name and logo on top, Kamra PMS kept beneath
    const [brand, setBrand] = useState<{ name: string | null; logo: string | null }>({ name: null, logo: null })
    const [navOpen, setNavOpen] = useState(false)
@@ -18,16 +20,16 @@
  
    useEffect(() => {
      getSiteInfo().then((info) => {
-@@ -691,7 +695,7 @@
+@@ -691,7 +695,7 @@ export default function AppShell() {
        {!kiosk && !demoMode && <UpdateNag />}
-       {!kiosk && !demoMode && <SetupNag />}
+       {!kiosk && !demoMode && properties.some((p) => p.name === property) && <SetupNag />}
        <div className="flex min-h-0 flex-1">
 -      {!kiosk && (
 +      {!kiosk && !topBar && (
        <aside className="hidden w-56 shrink-0 flex-col border-r border-zinc-200 bg-white px-3 py-5 sm:sticky sm:top-0 sm:flex sm:h-screen sm:overflow-y-auto sm:overscroll-contain">
          <div className="mb-5">{navBrand}</div>
          {navAppLabel}
-@@ -702,7 +706,7 @@
+@@ -702,7 +706,7 @@ export default function AppShell() {
  
        {/* Phone: same nav as the sticky aside, in a left drawer (aside is sm+ only). */}
        {!kiosk && navOpen && (
@@ -36,7 +38,7 @@
            <div
              className="absolute inset-0 bg-black/55 backdrop-blur-[4px] animate-fade-in"
              onClick={() => setNavOpen(false)}
-@@ -732,7 +736,7 @@
+@@ -732,7 +736,7 @@ export default function AppShell() {
          <header className="sticky top-0 z-40 flex min-w-0 items-center gap-2 border-b border-zinc-200 bg-white/90 px-4 py-2.5 backdrop-blur">
            <button
              type="button"
@@ -45,7 +47,7 @@
              aria-label={t("Open menu")}
              title={t("Open menu")}
              aria-expanded={navOpen}
-@@ -740,7 +744,9 @@
+@@ -740,7 +744,9 @@ export default function AppShell() {
            >
              <Menu className="size-5" strokeWidth={1.75} aria-hidden />
            </button>
@@ -56,7 +58,7 @@
            {properties.length > 1 ? (
              <select
                className="min-w-0 max-w-[40vw] truncate rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-sm font-medium focus:outline-2 focus:outline-brand-600 lg:max-w-xs"
-@@ -794,6 +800,10 @@
+@@ -794,6 +800,10 @@ export default function AppShell() {
            </div>
          </header>
          )}
@@ -67,9 +69,11 @@
  
          <main
            key={property}
+diff --git a/frontend/src/components/AlertSettings.tsx b/frontend/src/components/AlertSettings.tsx
+index 996f826..798eefb 100644
 --- a/frontend/src/components/AlertSettings.tsx
 +++ b/frontend/src/components/AlertSettings.tsx
-@@ -28,9 +28,9 @@
+@@ -28,9 +28,9 @@ function Switch({ pref, title, hint, disabled }: {
    )
  }
  
@@ -81,6 +85,9 @@
    const [notify] = usePref("notify")
    return (
      <div className="px-1">
+diff --git a/frontend/src/components/TopNav.tsx b/frontend/src/components/TopNav.tsx
+new file mode 100644
+index 0000000..cd43b92
 --- /dev/null
 +++ b/frontend/src/components/TopNav.tsx
 @@ -0,0 +1,128 @@
@@ -212,6 +219,9 @@
 +    </div>
 +  )
 +}
+diff --git a/frontend/src/lib/srNav.ts b/frontend/src/lib/srNav.ts
+new file mode 100644
+index 0000000..f2fbd78
 --- /dev/null
 +++ b/frontend/src/lib/srNav.ts
 @@ -0,0 +1,45 @@
@@ -260,6 +270,9 @@
 +  }, [])
 +  return layout
 +}
+diff --git a/frontend/src/screens/settings/MenuLayoutCard.tsx b/frontend/src/screens/settings/MenuLayoutCard.tsx
+new file mode 100644
+index 0000000..e6aa13e
 --- /dev/null
 +++ b/frontend/src/screens/settings/MenuLayoutCard.tsx
 @@ -0,0 +1,76 @@
@@ -339,9 +352,11 @@
 +    </Card>
 +  )
 +}
+diff --git a/frontend/src/screens/settings/SettingsHub.tsx b/frontend/src/screens/settings/SettingsHub.tsx
+index 3d59414..28c8817 100644
 --- a/frontend/src/screens/settings/SettingsHub.tsx
 +++ b/frontend/src/screens/settings/SettingsHub.tsx
-@@ -52,6 +52,7 @@
+@@ -52,6 +52,7 @@ import {
    ZatcaCard,
  } from "./cards"
  import { LanguagesPage } from "./LanguagesPage"
@@ -349,7 +364,7 @@
  import { McpAccessPage } from "./McpAccessPage"
  import { ModulePage, Switch, type OptionSources } from "./ModulePage"
  import { UsageReportingPage } from "./UsageReportingPage"
-@@ -549,7 +550,12 @@
+@@ -549,7 +550,12 @@ function CustomPageBody({
      case "languages":
        return <LanguagesPage />
      case "appearance":

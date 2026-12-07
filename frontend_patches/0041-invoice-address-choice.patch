@@ -1,40 +1,8 @@
---- a/frontend/src/screens/FolioView.tsx
-+++ b/frontend/src/screens/FolioView.tsx
-@@ -120,6 +120,8 @@
-     total_tax: number
-   }[]
-   bill_to: { name: string; gstin: string | null } | null
-+  /** SR: who the invoice is for and which address it shows (the company's or the guest's own) */
-+  sr_buyer?: { kind: string; name: string; gstin: string | null; address: string }
-   /** The document's own identity: a bill before settlement is provisional
-    *  and says so; only a closed folio carries an invoice number. */
-   /** What the tax authority requires on the bill - ZATCA's QR code and
-@@ -931,6 +933,13 @@
-               </Fact>
-             )}
-             </>)}
-+            {data.sr_buyer?.kind === "Company" && (
-+              <Fact label={t("Bill to")}>
-+                <b>{data.sr_buyer.name}<br /></b>
-+                {data.sr_buyer.address || "-"}
-+                {data.sr_buyer.gstin ? <><br />GSTIN: {data.sr_buyer.gstin}</> : null}
-+              </Fact>
-+            )}
-             {data.guest?.guest_id && (
-               <Fact label={t("Nationality")}>
-                 <EditableNationality
-@@ -949,7 +958,7 @@
-                 />
-               </Fact>
-             )}
--            {data.guest?.address && (
-+            {data.guest?.address && data.sr_buyer?.kind !== "Company" && (
-               <Fact label={t("Address")}>{data.guest.address}</Fact>
-             )}
-           </dl>
+diff --git a/frontend/src/components/CheckOutDialog.tsx b/frontend/src/components/CheckOutDialog.tsx
+index f072bdc..5a8b40e 100644
 --- a/frontend/src/components/CheckOutDialog.tsx
 +++ b/frontend/src/components/CheckOutDialog.tsx
-@@ -315,6 +315,9 @@
+@@ -317,6 +317,9 @@ function Problems(props: { items: Blocker[]; folioLink?: (f: string) => string }
    )
  }
  
@@ -44,7 +12,7 @@
  export default function CheckOutDialog(props: {
    reservation: string
    /** After a check-out: the desk is done (also called on close once checked out). */
-@@ -328,6 +331,7 @@
+@@ -330,6 +333,7 @@ export default function CheckOutDialog(props: {
    const { ensureUnlocked } = useCashierAuth()
    const [ctxRaw, setCtx] = useState<CheckoutContext | null>(null)
    const [mealIncluded, setMealIncluded] = useState(false)
@@ -52,7 +20,7 @@
    const [extras, setExtras] = useState<{ agreed_rate: number | null; tax_mode: string | null; gst_number: string | null; internal_remarks: string } | null>(null)
    const [openRequests, setOpenRequests] = useState<{ kind: string | null; instruction: string; due_at: string | null; department: string }[]>([])
    const ctx = useMemo(() => (ctxRaw && mealIncluded ? foldMealCtx(ctxRaw) : ctxRaw), [ctxRaw, mealIncluded])
-@@ -388,7 +392,7 @@
+@@ -391,7 +395,7 @@ export default function CheckOutDialog(props: {
    useEffect(() => {
      call<{ agreed_rate: number | null; tax_mode: string | null; meal_included: boolean; gst_number: string | null; internal_remarks: string }>(
        "sr_customisation.stay_notes.reservation_extras", { reservation: props.reservation })
@@ -61,7 +29,7 @@
        .catch(() => {})
      call<{ status: string; kind: string | null; instruction: string; due_at: string | null; department: string }[]>(
        "sr_customisation.reminders.instructions", { reservation: props.reservation })
-@@ -1234,6 +1238,25 @@
+@@ -1238,6 +1242,25 @@ export default function CheckOutDialog(props: {
                          : t("No corporate account on this stay - the guest pays the full bill.")}
                      </p>
                    )}
@@ -87,3 +55,39 @@
                  </Section>
                )}
                {inHouse && (changingCompany ? (
+diff --git a/frontend/src/screens/FolioView.tsx b/frontend/src/screens/FolioView.tsx
+index f353988..4080deb 100644
+--- a/frontend/src/screens/FolioView.tsx
++++ b/frontend/src/screens/FolioView.tsx
+@@ -125,6 +125,8 @@ interface InvoiceData {
+     total_tax: number
+   }[]
+   bill_to: { name: string; gstin: string | null } | null
++  /** SR: who the invoice is for and which address it shows (the company's or the guest's own) */
++  sr_buyer?: { kind: string; name: string; gstin: string | null; address: string }
+   /** The document's own identity: a bill before settlement is provisional
+    *  and says so; only a closed folio carries an invoice number. */
+   /** What the tax authority requires on the bill - ZATCA's QR code and
+@@ -953,6 +955,13 @@ export default function FolioView() {
+               </Fact>
+             )}
+             </>)}
++            {data.sr_buyer?.kind === "Company" && (
++              <Fact label={t("Bill to")}>
++                <b>{data.sr_buyer.name}<br /></b>
++                {data.sr_buyer.address || "-"}
++                {data.sr_buyer.gstin ? <><br />GSTIN: {data.sr_buyer.gstin}</> : null}
++              </Fact>
++            )}
+             {data.guest?.guest_id && (
+               <Fact label={t("Nationality")}>
+                 <EditableNationality
+@@ -971,7 +980,7 @@ export default function FolioView() {
+                 />
+               </Fact>
+             )}
+-            {data.guest?.address && (
++            {data.guest?.address && data.sr_buyer?.kind !== "Company" && (
+               <Fact label={t("Address")}>{data.guest.address}</Fact>
+             )}
+           </dl>

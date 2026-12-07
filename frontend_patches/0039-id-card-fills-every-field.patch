@@ -1,6 +1,8 @@
+diff --git a/frontend/src/components/SrCheckIn.tsx b/frontend/src/components/SrCheckIn.tsx
+index 0be36f6..411ee87 100644
 --- a/frontend/src/components/SrCheckIn.tsx
 +++ b/frontend/src/components/SrCheckIn.tsx
-@@ -18,6 +18,7 @@
+@@ -18,6 +18,7 @@ import RoomChangeDialog from "./RoomChangeDialog"
  import TillCard from "./TillCard"
  import type { Flow } from "./CheckInDialog"
  import { idProblem } from "../lib/srIdCheck"
@@ -8,7 +10,7 @@
  
  /* Single-page check-in (sr_customisation). Same server calls as Kamra's
     step-by-step check-in, but every field sits on one screen: room, guest and
-@@ -94,7 +95,12 @@
+@@ -94,7 +95,12 @@ export default function SrCheckIn(props: {
    const [dirty, setDirty] = useState(false)
    const dirtyRef = useRef(false)
    dirtyRef.current = dirty
@@ -22,7 +24,7 @@
    const [payer, setPayer] = useState("")
    const [room, setRoom] = useState("")
    const [upgrade, setUpgrade] = useState(false)
-@@ -113,6 +119,7 @@
+@@ -113,6 +119,7 @@ export default function SrCheckIn(props: {
        setFlow(f)
        setError(null)
        // keep what the desk typed or a scan filled in, until it is saved
@@ -30,7 +32,7 @@
        setDetails((d) => dirtyRef.current ? d : ({
          phone: f.guest.phone ?? "",
          email: f.guest.email ?? "",
-@@ -185,16 +192,48 @@
+@@ -185,16 +192,48 @@ export default function SrCheckIn(props: {
      : []
  
    /** The desk confirmed whose card it is: fill that guest and attach the photo to them. */
@@ -87,7 +89,7 @@
        await call("kamra.api.upload_id_document", { reservation: props.reservation, data: image })
        await load()
      } else {
-@@ -215,11 +254,10 @@
+@@ -215,11 +254,10 @@ export default function SrCheckIn(props: {
            nationality: details.nationality,
            id_type: details.id_type || undefined,
            id_number: details.id_number || undefined,
@@ -103,7 +105,7 @@
            visa_type: details.visa_type,
            visa_number: details.visa_number,
            visa_expiry_date: details.visa_expiry_date || undefined,
-@@ -459,6 +497,30 @@
+@@ -459,6 +497,30 @@ export default function SrCheckIn(props: {
                      />
                    </div>
                  </div>
@@ -134,7 +136,7 @@
                  {(isForeign(details.nationality, flow.guest.home_nationality) || !!flow.guest.visa_type) && (
                    <div className="mt-2 grid grid-cols-3 gap-2 border-t border-zinc-100 pt-2">
                      <Field label="Visa type">
-@@ -498,16 +560,7 @@
+@@ -498,16 +560,7 @@ export default function SrCheckIn(props: {
                      idTypes={flow.vocabulary.id_types}
                      onChanged={load}
                      feed={feed}

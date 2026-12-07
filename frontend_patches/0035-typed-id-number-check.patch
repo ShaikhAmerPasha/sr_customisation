@@ -1,3 +1,80 @@
+diff --git a/frontend/src/components/CheckInGuests.tsx b/frontend/src/components/CheckInGuests.tsx
+index de60700..f0450e7 100644
+--- a/frontend/src/components/CheckInGuests.tsx
++++ b/frontend/src/components/CheckInGuests.tsx
+@@ -17,8 +17,7 @@ import { Button } from "./ui/button"
+ import CameraCapture from "./CameraCapture"
+ import IdScan, { type IdRead } from "./IdScan"
+ import ChangeGuestDialog from "./ChangeGuestDialog"
+-import NationalityList from "./NationalityList"
+-import { normalizeNationality } from "../lib/nationalities"
++import { idProblem } from "../lib/srIdCheck"
+ 
+ export interface GuestOccupant {
+   row: string
+@@ -288,7 +287,11 @@ export default function CheckInGuests({ reservation, guest, guestName, guestPhon
+                   {idTypes.map((x) => <option key={x} value={x}>{translate(x)}</option>)}
+                 </select>
+                 <input className={inputCls} placeholder={t("ID number")} value={d.id_number} autoComplete="off"
++                  aria-invalid={!!idProblem(d.id_type, d.id_number)}
+                   onChange={(e) => set(i, { id_number: e.target.value })} />
++                {idProblem(d.id_type, d.id_number) && (
++                  <p role="alert" className="col-span-2 text-xs font-medium text-rose-700">{t(idProblem(d.id_type, d.id_number) ?? "")}</p>
++                )}
+                 <input className={cn(inputCls, "col-span-2")} placeholder={t("Nationality")} value={d.nationality}
+                   list="checkin-guest-nationalities" autoComplete="off"
+                   onFocus={(e) => e.target.select()}
+@@ -314,7 +317,7 @@ export default function CheckInGuests({ reservation, guest, guestName, guestPhon
+           {t("Add a guest")}
+         </Button>
+         {rows.length > 0 && (
+-          <Button type="button" disabled={busy || !dirty} onClick={() => void busyDo(save)}>
++          <Button type="button" disabled={busy || !dirty || rows.some((r) => !!idProblem(r.id_type, r.id_number))} onClick={() => void busyDo(save)}>
+             {busy && <Loader2 className="size-4 animate-spin" />}{t("Save guests")}
+           </Button>
+         )}
+diff --git a/frontend/src/components/SrCheckIn.tsx b/frontend/src/components/SrCheckIn.tsx
+index 2992d19..b1584cc 100644
+--- a/frontend/src/components/SrCheckIn.tsx
++++ b/frontend/src/components/SrCheckIn.tsx
+@@ -17,6 +17,7 @@ import DepositPanel from "./DepositPanel"
+ import RoomChangeDialog from "./RoomChangeDialog"
+ import TillCard from "./TillCard"
+ import type { Flow } from "./CheckInDialog"
++import { idProblem } from "../lib/srIdCheck"
+ 
+ /* Single-page check-in (sr_customisation). Same server calls as Kamra's
+    step-by-step check-in, but every field sits on one screen: room, guest and
+@@ -158,6 +159,7 @@ export default function SrCheckIn(props: {
+   const inHouse = r?.status === "Checked In"
+   const detailsOnly = inHouse || !!props.saveOnly
+   const roomMissing = !detailsOnly && !!flow && !chosenRoom && !flow.room.entire_place
++  const idBad = idProblem(details.id_type, details.id_number)
+   const set = (k: keyof typeof details, v: string) => {
+     setDetails((d) => ({ ...d, [k]: v }))
+     setDirty(true)
+@@ -323,7 +325,7 @@ export default function SrCheckIn(props: {
+           {error && <p className="min-w-0 flex-1 text-sm text-rose-700" role="alert">{error}</p>}
+           <Button
+             className={cn("px-6", !error && "ms-auto")}
+-            disabled={busy || !flow || roomMissing || (!!earlyTo && !early)}
++            disabled={busy || !flow || roomMissing || !!idBad || (!!earlyTo && !early)}
+             onClick={checkIn}
+           >
+             {busy
+@@ -431,7 +433,8 @@ export default function SrCheckIn(props: {
+                     </select>
+                   </Field>
+                   <Field className="col-span-2" label={flow.guest.id_number ? "New ID number (leave empty to keep)" : "ID number"}>
+-                    <input className={inputCls} autoComplete="off" value={details.id_number} placeholder={flow.guest.id_number ?? ""} onChange={(e) => set("id_number", e.target.value)} />
++                    <input className={inputCls} autoComplete="off" value={details.id_number} placeholder={flow.guest.id_number ?? ""} onChange={(e) => set("id_number", e.target.value)} aria-invalid={!!idBad} />
++                    {idBad && <p role="alert" className="mt-1 text-xs font-medium text-rose-700">{t(idBad)}</p>}
+                   </Field>
+                   <div className="col-span-2 self-end">
+                     <IdDocumentField
+diff --git a/frontend/src/lib/srIdCheck.ts b/frontend/src/lib/srIdCheck.ts
+new file mode 100644
+index 0000000..4a4b426
 --- /dev/null
 +++ b/frontend/src/lib/srIdCheck.ts
 @@ -0,0 +1,39 @@
@@ -40,71 +117,3 @@
 +  }
 +  return null
 +}
---- a/frontend/src/components/SrCheckIn.tsx
-+++ b/frontend/src/components/SrCheckIn.tsx
-@@ -17,6 +17,7 @@
- import RoomChangeDialog from "./RoomChangeDialog"
- import TillCard from "./TillCard"
- import type { Flow } from "./CheckInDialog"
-+import { idProblem } from "../lib/srIdCheck"
- 
- /* Single-page check-in (sr_customisation). Same server calls as Kamra's
-    step-by-step check-in, but every field sits on one screen: room, guest and
-@@ -158,6 +159,7 @@
-   const inHouse = r?.status === "Checked In"
-   const detailsOnly = inHouse || !!props.saveOnly
-   const roomMissing = !detailsOnly && !!flow && !chosenRoom && !flow.room.entire_place
-+  const idBad = idProblem(details.id_type, details.id_number)
-   const set = (k: keyof typeof details, v: string) => {
-     setDetails((d) => ({ ...d, [k]: v }))
-     setDirty(true)
-@@ -323,7 +325,7 @@
-           {error && <p className="min-w-0 flex-1 text-sm text-rose-700" role="alert">{error}</p>}
-           <Button
-             className={cn("px-6", !error && "ms-auto")}
--            disabled={busy || !flow || roomMissing || (!!earlyTo && !early)}
-+            disabled={busy || !flow || roomMissing || !!idBad || (!!earlyTo && !early)}
-             onClick={checkIn}
-           >
-             {busy
-@@ -431,7 +433,8 @@
-                     </select>
-                   </Field>
-                   <Field className="col-span-2" label={flow.guest.id_number ? "New ID number (leave empty to keep)" : "ID number"}>
--                    <input className={inputCls} autoComplete="off" value={details.id_number} placeholder={flow.guest.id_number ?? ""} onChange={(e) => set("id_number", e.target.value)} />
-+                    <input className={inputCls} autoComplete="off" value={details.id_number} placeholder={flow.guest.id_number ?? ""} onChange={(e) => set("id_number", e.target.value)} aria-invalid={!!idBad} />
-+                    {idBad && <p role="alert" className="mt-1 text-xs font-medium text-rose-700">{t(idBad)}</p>}
-                   </Field>
-                   <div className="col-span-2 self-end">
-                     <IdDocumentField
---- a/frontend/src/components/CheckInGuests.tsx
-+++ b/frontend/src/components/CheckInGuests.tsx
-@@ -17,6 +17,7 @@
- import CameraCapture from "./CameraCapture"
- import IdScan, { type IdRead } from "./IdScan"
- import ChangeGuestDialog from "./ChangeGuestDialog"
-+import { idProblem } from "../lib/srIdCheck"
- 
- export interface GuestOccupant {
-   row: string
-@@ -284,7 +285,11 @@
-                   {idTypes.map((x) => <option key={x} value={x}>{translate(x)}</option>)}
-                 </select>
-                 <input className={inputCls} placeholder={t("ID number")} value={d.id_number} autoComplete="off"
-+                  aria-invalid={!!idProblem(d.id_type, d.id_number)}
-                   onChange={(e) => set(i, { id_number: e.target.value })} />
-+                {idProblem(d.id_type, d.id_number) && (
-+                  <p role="alert" className="col-span-2 text-xs font-medium text-rose-700">{t(idProblem(d.id_type, d.id_number) ?? "")}</p>
-+                )}
-                 <input className={cn(inputCls, "col-span-2")} placeholder={t("Nationality")} value={d.nationality}
-                   onChange={(e) => set(i, { nationality: e.target.value })} />
-               </>
-@@ -304,7 +309,7 @@
-           {t("Add a guest")}
-         </Button>
-         {rows.length > 0 && (
--          <Button type="button" disabled={busy || !dirty} onClick={() => void busyDo(save)}>
-+          <Button type="button" disabled={busy || !dirty || rows.some((r) => !!idProblem(r.id_type, r.id_number))} onClick={() => void busyDo(save)}>
-             {busy && <Loader2 className="size-4 animate-spin" />}{t("Save guests")}
-           </Button>
-         )}

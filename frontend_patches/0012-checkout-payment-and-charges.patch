@@ -1,3 +1,5 @@
+diff --git a/frontend/src/components/CheckOutDialog.tsx b/frontend/src/components/CheckOutDialog.tsx
+index 92d5656..d483aa2 100644
 --- a/frontend/src/components/CheckOutDialog.tsx
 +++ b/frontend/src/components/CheckOutDialog.tsx
 @@ -1,7 +1,7 @@
@@ -9,7 +11,7 @@
  import { checkOutWithCredit } from "./CreditCheckout"
  import { useCashierAuth } from "../lib/cashierAuth"
  import { serverError } from "../lib/resource"
-@@ -352,6 +352,10 @@
+@@ -355,6 +355,10 @@ export default function CheckOutDialog(props: {
    const [changingCompany, setChangingCompany] = useState(false)
    const [override, setOverride] = useState("")
    const [skipped] = useState<Record<string, boolean>>({})
@@ -20,7 +22,7 @@
    const [ticked, setTicked] = useState<Record<string, boolean>>({})
    const shown = useRef(new Set<StepKey>())
  
-@@ -561,33 +565,54 @@
+@@ -564,33 +568,54 @@ export default function CheckOutDialog(props: {
      setPayLines((ls) => ls.length > 1 ? ls.filter((l) => l.id !== id) : ls)
    }
  
@@ -94,7 +96,7 @@
    }
  
    function withhold() {
-@@ -742,19 +767,45 @@
+@@ -746,19 +771,45 @@ export default function CheckOutDialog(props: {
      if (need.company && !companyOk) why.push(t("Tick the company confirmation"))
      if (creditBlocked && (!credit?.can_override || !override.trim()))
        why.push(credit?.can_override ? t("Write the reason for the credit override") : t("Company credit is blocked"))
@@ -144,7 +146,7 @@
      <div className="flex flex-wrap items-center gap-2">
        <Button variant="outline" onClick={close}>{checkedOut ? t("Close") : t("Cancel")}</Button>
        <div className="min-w-0 flex-1 text-sm">
-@@ -766,7 +817,8 @@
+@@ -770,7 +821,8 @@ export default function CheckOutDialog(props: {
            <p className="text-amber-800">{t("Open your till above to issue the invoice.")}</p>
          )}
        </div>
@@ -154,7 +156,7 @@
          {goLabel}
        </Button>
      </div>
-@@ -871,6 +923,34 @@
+@@ -875,6 +927,34 @@ export default function CheckOutDialog(props: {
              </Section>
            )}
  
@@ -189,7 +191,7 @@
            {show("review") && (
              <div className="space-y-2.5">
                <Problems items={reviewProblems} folioLink={folioLink} />
-@@ -1325,7 +1405,7 @@
+@@ -1336,7 +1416,7 @@ export default function CheckOutDialog(props: {
                          </label>
                          <label className="col-span-2 block text-xs sm:col-span-1">
                            <span className="mb-1 block text-zinc-500">
@@ -198,7 +200,7 @@
                            </span>
                            <input className={inputCls} value={l.reference}
                              onChange={(e) => updateLine(l.id, { reference: e.target.value })} />
-@@ -1355,9 +1435,6 @@
+@@ -1366,9 +1446,6 @@ export default function CheckOutDialog(props: {
                    {splitIssue && payLines.length > 0 && (
                      <p className="mt-1 text-xs text-amber-700">{splitIssue}</p>
                    )}
@@ -208,7 +210,7 @@
                  </Section>
                )}
  
-@@ -1387,10 +1464,6 @@
+@@ -1398,10 +1475,6 @@ export default function CheckOutDialog(props: {
                      <span className="mb-1 block text-zinc-500">{t("Reason (required, goes on the record)")}</span>
                      <input className={inputCls} value={refundReason} onChange={(e) => setRefundReason(e.target.value)} />
                    </label>
@@ -219,9 +221,11 @@
                  </Section>
                )}
  
+diff --git a/frontend/src/lib/splitPayment.ts b/frontend/src/lib/splitPayment.ts
+index 934a4f1..643e519 100644
 --- a/frontend/src/lib/splitPayment.ts
 +++ b/frontend/src/lib/splitPayment.ts
-@@ -35,7 +35,8 @@
+@@ -35,7 +35,8 @@ export function splitProblem(lines: PayLine[], due: number, msg: (s: string) =>
    for (const l of lines) {
      if (!l.mode) return msg("Choose a payment mode on every line.")
      if (!(lineAmount(l) > 0)) return msg("Every line needs an amount above zero.")

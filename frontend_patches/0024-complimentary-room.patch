@@ -1,6 +1,28 @@
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index b81e8e0..1889768 100644
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -54,6 +54,7 @@ const AppLauncher = lazy(() => import("./screens/AppLauncher"))
+ const Marketplace = lazy(() => import("./screens/Marketplace"))
+ const Reports = lazy(() => import("./screens/Reports"))
+ const ReportsHub = lazy(() => import("./screens/ReportsHub"))
++const SrComplimentary = lazy(() => import("./screens/SrComplimentary"))
+ const InHouse = lazy(() => import("./screens/InHouse"))
+ const RateCalendar = lazy(() => import("./screens/RateCalendar"))
+ const RevenueReports = lazy(() => import("./screens/RevenueReports"))
+@@ -342,6 +343,7 @@ export default function App() {
+           <Route path="booking-settings/:section" element={<BookingEngine />} />
+           <Route path="developers" element={<Developers />} />
+           <Route path="reports" element={<ReportsHub />} />
++          <Route path="complimentary" element={<SrComplimentary />} />
+           <Route path="reports/flash" element={<Reports initialTab="flash" />} />
+           <Route path="reports/custom" element={<Reports />} />
+           <Route path="reports/packs" element={<Reports key="packs" initialTab="packs" />} />
+diff --git a/frontend/src/components/BookingDialog.tsx b/frontend/src/components/BookingDialog.tsx
+index 8241293..0bdb50a 100644
 --- a/frontend/src/components/BookingDialog.tsx
 +++ b/frontend/src/components/BookingDialog.tsx
-@@ -190,6 +190,8 @@
+@@ -192,6 +192,8 @@ export function BookingDialog(props: {
    const [agreed, setAgreed] = useState("")
    const [agreedMode, setAgreedMode] = useState<"Included" | "Excluded">("Excluded")
    const [approver, setApprover] = useState("")
@@ -9,7 +31,7 @@
    const [discReason, setDiscReason] = useState("")
    const [gstNumber, setGstNumber] = useState("")
    const [extraOn, setExtraOn] = useState(false)
-@@ -507,8 +509,10 @@
+@@ -514,8 +516,10 @@ export function BookingDialog(props: {
        : shiftDate(form.check_in_date, Math.max(1, form.nights))
  
    const agreedNum = Number(agreed) || 0
@@ -22,7 +44,7 @@
  
    // by the rules a save applies, so a type sold to stays with no room number
    // does not look free
-@@ -1133,8 +1137,8 @@
+@@ -1147,8 +1151,8 @@ export function BookingDialog(props: {
      ...(agreedNum > 0 && discountPct > limitPct + 1e-9 ? [1] : []),
      ...moreRooms.flatMap((_, i) => ((roomPct(i) ?? 0) > limitPct + 1e-9 ? [i + 2] : [])),
    ]
@@ -33,7 +55,7 @@
    const rateApprovalArgs = needsApproval
      ? { rate_approved_by: approver, rate_discount_reason: discReason.trim() }
      : {}
-@@ -2033,10 +2037,11 @@
+@@ -2032,10 +2036,11 @@ export function BookingDialog(props: {
                      </Field>
                      <Field label={t("Agreed rate / night")}>
                        <input
@@ -48,7 +70,7 @@
                          onChange={(e) => {
                            const v = e.target.value.replace(/[^0-9.]/g, "")
                            // digits, one point, at most 2 decimals
-@@ -2044,6 +2049,14 @@
+@@ -2043,6 +2048,14 @@ export function BookingDialog(props: {
                          }}
                        />
                      </Field>
@@ -63,7 +85,7 @@
                      <div>
                        <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{t("Tax")}</span>
                        <div role="radiogroup" aria-label={t("Tax")} className="flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5 text-xs">
-@@ -2061,6 +2074,7 @@
+@@ -2060,6 +2073,7 @@ export function BookingDialog(props: {
                          ))}
                        </div>
                      </div>
@@ -71,7 +93,7 @@
                      <Field label={t("GST number")}>
                        <input
                          className={inputCls + " uppercase"}
-@@ -2109,6 +2123,11 @@
+@@ -2108,6 +2122,11 @@ export function BookingDialog(props: {
                          {t("{pct}% ABOVE the system rate - check the amount", { pct: (-discountPct).toFixed(1) })}
                        </p>
                      )}
@@ -83,7 +105,7 @@
                      {needsApproval && moreRooms.length > 0 && (
                        <p className="col-span-2 pb-1 text-xs font-medium text-amber-700 sm:col-span-6">
                          {t("{rooms} above the {pct}% front desk limit. One approver and reason cover them all.", {
-@@ -2119,7 +2138,7 @@
+@@ -2118,7 +2137,7 @@ export function BookingDialog(props: {
                      )}
                      {needsApproval && (
                        <>
@@ -92,7 +114,7 @@
                            {addingApprover ? (
                              <div className="flex gap-1">
                                <input
-@@ -2157,7 +2176,7 @@
+@@ -2156,7 +2175,7 @@ export function BookingDialog(props: {
                            {approverErr && <p className="mt-0.5 text-[11px] text-rose-600">{approverErr}</p>}
                          </Field>
                          <div className="col-span-2">
@@ -101,7 +123,7 @@
                              <input className={inputCls} value={discReason} onChange={(e) => setDiscReason(e.target.value)} />
                            </Field>
                          </div>
-@@ -2748,10 +2767,11 @@
+@@ -2747,10 +2766,11 @@ export function BookingDialog(props: {
                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
                      {addonsGross > 0 && <span>{t("Add-ons")} {cur()}{inr(addonsGross)}</span>}
                      <span className="text-sm font-semibold text-zinc-900">
@@ -116,9 +138,11 @@
                        {t("incl. {tax}", { tax: loc.tax_label })} {cur()}
                        {inr(quote.tax_amount + moreQuotes.reduce((t, q, i) => t + (q?.tax_amount ?? 0) * (moreRooms[i]?.count ?? 1), 0))}
                      </span>
+diff --git a/frontend/src/components/SrBookingNotes.tsx b/frontend/src/components/SrBookingNotes.tsx
+index 9ac338c..eba7211 100644
 --- a/frontend/src/components/SrBookingNotes.tsx
 +++ b/frontend/src/components/SrBookingNotes.tsx
-@@ -17,6 +17,10 @@
+@@ -17,6 +17,10 @@ interface Extras {
    gst_number: string | null
    pan_number: string | null
    internal_remarks: string
@@ -129,7 +153,7 @@
  }
  
  function Item(props: { label: string; value: React.ReactNode }) {
-@@ -73,6 +77,14 @@
+@@ -73,6 +77,14 @@ export default function SrBookingNotes({ reservation }: { reservation: string })
          {translate("Rate and notes")}
        </div>
        <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
@@ -144,45 +168,11 @@
          {hasRate && (
            <>
              <Item
---- a/frontend/src/screens/TapeChart.tsx
-+++ b/frontend/src/screens/TapeChart.tsx
-@@ -47,6 +47,7 @@
-     children: number
-     nights: number
-     meal_plan: string | null
-+    comp?: string | null
-     agreed_rate: number | null
-     tax_mode: string | null
-     advance_paid: number
-@@ -1162,6 +1163,7 @@
-     [t("Booked via"), [b.source, tip?.channel].filter(Boolean).join(" · ") || "-"],
-     tip?.company ? [t("Company"), tip.company] : null,
-     tip?.meal_plan ? [t("Meal plan"), tip.meal_plan] : null,
-+    tip?.comp ? [t("Complimentary"), `${t("approved by")} ${tip.comp}`] : null,
-     tip?.agreed_rate
-       ? [t("Agreed rate"), `${money(tip.agreed_rate)}${tip.tax_mode ? ` ${tip.tax_mode === "Included" ? t("incl. tax") : t("excl. tax")}` : ""}${tip.meal_plan ? ` · ${t("meal included")}` : ""}`]
-       : null,
---- a/frontend/src/App.tsx
-+++ b/frontend/src/App.tsx
-@@ -54,6 +54,7 @@
- const Marketplace = lazy(() => import("./screens/Marketplace"))
- const Reports = lazy(() => import("./screens/Reports"))
- const ReportsHub = lazy(() => import("./screens/ReportsHub"))
-+const SrComplimentary = lazy(() => import("./screens/SrComplimentary"))
- const InHouse = lazy(() => import("./screens/InHouse"))
- const RateCalendar = lazy(() => import("./screens/RateCalendar"))
- const RevenueReports = lazy(() => import("./screens/RevenueReports"))
-@@ -344,6 +345,7 @@
-           <Route path="booking-settings/:section" element={<BookingEngine />} />
-           <Route path="developers" element={<Developers />} />
-           <Route path="reports" element={<ReportsHub />} />
-+          <Route path="complimentary" element={<SrComplimentary />} />
-           <Route path="reports/flash" element={<Reports initialTab="flash" />} />
-           <Route path="reports/custom" element={<Reports />} />
-           <Route path="reports/packs" element={<Reports key="packs" initialTab="packs" />} />
+diff --git a/frontend/src/screens/ReportsHub.tsx b/frontend/src/screens/ReportsHub.tsx
+index d048fbc..a637925 100644
 --- a/frontend/src/screens/ReportsHub.tsx
 +++ b/frontend/src/screens/ReportsHub.tsx
-@@ -80,6 +80,8 @@
+@@ -80,6 +80,8 @@ const SECTIONS: { title: string; items: ReportLink[] }[] = [
        { to: "/folio-history", label: "Folio history", blurb: "Closed bills and invoices.", icon: History, app: "finance" },
        { to: "/voids-allowances", label: "Voids and allowances", blurb: "Every void and allowance, with who and why.", icon: FileX2, app: "finance",
          perm: ["Folio", "audit_voids"], roles: MONEY_ROLES },
@@ -191,6 +181,9 @@
        { to: "/accounting-export", label: "Accounting export", blurb: "Books for your accounting software.", icon: FileSpreadsheet, app: "finance",
          perm: ["Folio Ledger Entry", "export_books"], roles: [...MONEY_ROLES, "Kamra Agent"] },
      ],
+diff --git a/frontend/src/screens/SrComplimentary.tsx b/frontend/src/screens/SrComplimentary.tsx
+new file mode 100644
+index 0000000..02da4c9
 --- /dev/null
 +++ b/frontend/src/screens/SrComplimentary.tsx
 @@ -0,0 +1,92 @@
@@ -286,3 +279,23 @@
 +    </div>
 +  )
 +}
+diff --git a/frontend/src/screens/TapeChart.tsx b/frontend/src/screens/TapeChart.tsx
+index f0d2b1f..2945105 100644
+--- a/frontend/src/screens/TapeChart.tsx
++++ b/frontend/src/screens/TapeChart.tsx
+@@ -47,6 +47,7 @@ interface TapeBooking {
+     children: number
+     nights: number
+     meal_plan: string | null
++    comp?: string | null
+     agreed_rate: number | null
+     tax_mode: string | null
+     advance_paid: number
+@@ -1162,6 +1163,7 @@ function TapeHover({ b, room, rect, conflict }: { b: TapeBooking; room: string;
+     [t("Booked via"), [b.source, tip?.channel].filter(Boolean).join(" · ") || "-"],
+     tip?.company ? [t("Company"), tip.company] : null,
+     tip?.meal_plan ? [t("Meal plan"), tip.meal_plan] : null,
++    tip?.comp ? [t("Complimentary"), `${t("approved by")} ${tip.comp}`] : null,
+     tip?.agreed_rate
+       ? [t("Agreed rate"), `${money(tip.agreed_rate)}${tip.tax_mode ? ` ${tip.tax_mode === "Included" ? t("incl. tax") : t("excl. tax")}` : ""}${tip.meal_plan ? ` · ${t("meal included")}` : ""}`]
+       : null,

@@ -1,95 +1,8 @@
---- a/frontend/src/components/RoomChangeDialog.tsx
-+++ b/frontend/src/components/RoomChangeDialog.tsx
-@@ -20,6 +20,8 @@
-   room_type_name: string
-   floor: string | null
-   housekeeping_status: string | null
-+  /** SR: a dirty or out-of-order room cannot take a guest who arrives now */
-+  sr_blocked?: number
-   free: boolean
-   same_type: boolean
-   current: boolean
-@@ -82,7 +84,8 @@
-         const want = props.initialRoom && list.find((r) => r.name === props.initialRoom)
-         if (!want || want.current) return
-         if (!want.same_type) setScope("all")
--        if (want.free) setPick(want)
-+        if (want.sr_blocked) setError(t("Room {room} is not ready. Pick a clean room.", { room: want.room_number }))
-+        else if (want.free) setPick(want)
-         else setError(t("Room {room} is booked for these dates.", { room: want.room_number }))
-       })
-       .catch((e) => setError(serverError(e)))
-@@ -244,13 +247,13 @@
-                     <button
-                       key={r.name}
-                       type="button"
--                      disabled={!r.free}
-+                      disabled={!r.free || !!r.sr_blocked}
-                       aria-pressed={pick?.name === r.name}
-                       onClick={() => { setPick(r); setError(null) }}
--                      title={(r.free ? undefined : t("Booked for these dates"))}
-+                      title={r.sr_blocked ? t("This room is not ready. Pick a clean room.") : (r.free ? undefined : t("Booked for these dates"))}
-                       className={cn(
-                         "rounded-lg border px-2.5 py-2 text-left transition-colors",
--                        !r.free && "cursor-not-allowed border-dashed border-zinc-200 bg-zinc-50 opacity-50",
-+                        (!r.free || !!r.sr_blocked) && "cursor-not-allowed border-dashed border-zinc-200 bg-zinc-50 opacity-50",
-                         r.free && pick?.name !== r.name && "border-zinc-200 hover:border-zinc-400",
-                         pick?.name === r.name && "border-brand-600 bg-brand-50 ring-2 ring-brand-600/30",
-                       )}
-@@ -265,7 +268,7 @@
-                           r.free ? hkTone[r.housekeeping_status ?? ""] ?? "bg-zinc-100 text-zinc-600" : "bg-zinc-100 text-zinc-500",
-                         )}
-                       >
--                        {r.free ? t(r.housekeeping_status || "-") : t("Booked")}
-+                        {r.sr_blocked ? t("Not ready") : r.free ? t(r.housekeeping_status || "-") : t("Booked")}
-                       </span>
-                     </button>
-                   ))}
---- a/frontend/src/components/SrCheckIn.tsx
-+++ b/frontend/src/components/SrCheckIn.tsx
-@@ -314,6 +314,10 @@
-       ]
-     : []
-   const chosenHk = roomOptions.find((x) => x.name === chosenRoom)?.housekeeping_status
-+  // the hotel never gives a dirty room: the server refuses too (sr_customisation room_ready.py)
-+  const notReady = (hk?: string | null) => hk === "Dirty" || hk === "Out of Order"
-+  // a guest already in the room (detailsOnly) keeps saving details when housekeeping later marks it dirty
-+  const roomNotReady = !detailsOnly && notReady(chosenHk)
- 
-   return (
-     <Sheet
-@@ -334,7 +338,7 @@
-           )}
-           <Button
-             className={cn("px-6", !error && "ms-auto")}
--            disabled={busy || !flow || roomMissing || !!idBad || (!!earlyTo && !early)}
-+            disabled={busy || !flow || roomMissing || roomNotReady || !!idBad || (!!earlyTo && !early)}
-             onClick={() => (unsaved.length > 0 ? setAskUnsaved(true) : void checkIn())}
-           >
-             {busy
-@@ -515,7 +519,7 @@
-                   <select className={inputCls} value={chosenRoom} onChange={(e) => setRoom(e.target.value)} disabled={!!flow.room.entire_place || inHouse}>
-                     {!chosenRoom && <option value="">{t("Choose…")}</option>}
-                     {roomOptions.map((x) => (
--                      <option key={x.name} value={x.name}>
-+                      <option key={x.name} value={x.name} disabled={notReady(x.housekeeping_status)}>
-                         {t("Room {n}", { n: x.room_number })} · {t(x.housekeeping_status || "Unknown")}
-                       </option>
-                     ))}
-@@ -526,8 +530,8 @@
-                     </Button>
-                   )}
-                 </div>
--                {chosenHk === "Dirty" && (
--                  <p className="mt-1 text-xs font-medium text-amber-700">{t("This room is not cleaned yet. Pick a clean room, or ask housekeeping first.")}</p>
-+                {roomNotReady && (
-+                  <p role="alert" className="mt-1 text-xs font-medium text-rose-700">{t("This room is not ready. Pick a clean room, or ask housekeeping first.")}</p>
-                 )}
-                 {roomOptions.length === 0 && !flow.room.entire_place && (
-                   <p className="mt-1 text-xs text-rose-700">{t("No free room of this type for these dates. Try an upgrade to another type.")}</p>
+diff --git a/frontend/src/components/BookingDialog.tsx b/frontend/src/components/BookingDialog.tsx
+index 296baad..5818705 100644
 --- a/frontend/src/components/BookingDialog.tsx
 +++ b/frontend/src/components/BookingDialog.tsx
-@@ -1197,6 +1197,7 @@
+@@ -1211,6 +1211,7 @@ export function BookingDialog(props: {
      badPhone ||
      badSlot ||
      !walk.room ||
@@ -97,7 +10,7 @@
      rateNeedsApproval ||
      gstBad ||
      payAmount < 0 ||
-@@ -1738,7 +1739,7 @@
+@@ -1752,7 +1753,7 @@ export function BookingDialog(props: {
                          <option value="">{t("No free room tonight")}</option>
                        ) : (
                          walkRooms.map((r) => (
@@ -106,7 +19,7 @@
                              {r.room_number}
                              {r.housekeeping_status
                                ? ` · ${t(r.housekeeping_status)}`
-@@ -1756,10 +1757,13 @@
+@@ -1770,10 +1771,13 @@ export function BookingDialog(props: {
                        const r = walkRooms?.find((x) => x.name === walk.room)
                        return r?.housekeeping_status &&
                          !["Clean", "Inspected"].includes(r.housekeeping_status) ? (
@@ -124,9 +37,11 @@
                          </p>
                        ) : null
                      })()}
+diff --git a/frontend/src/components/CheckInGuests.tsx b/frontend/src/components/CheckInGuests.tsx
+index 007c0bf..a0cc562 100644
 --- a/frontend/src/components/CheckInGuests.tsx
 +++ b/frontend/src/components/CheckInGuests.tsx
-@@ -98,6 +98,10 @@
+@@ -98,6 +98,10 @@ export default function CheckInGuests({ reservation, guest, guestName, guestPhon
        : [])
      // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [dirty, rows])
@@ -137,3 +52,96 @@
    const [busy, setBusy] = useState(false)
    const [err, setErr] = useState<string | null>(null)
    const [scanning, setScanning] = useState<"main" | number | null>(null)
+diff --git a/frontend/src/components/RoomChangeDialog.tsx b/frontend/src/components/RoomChangeDialog.tsx
+index d7cdd4c..673064d 100644
+--- a/frontend/src/components/RoomChangeDialog.tsx
++++ b/frontend/src/components/RoomChangeDialog.tsx
+@@ -20,6 +20,8 @@ interface MovableRoom {
+   room_type_name: string
+   floor: string | null
+   housekeeping_status: string | null
++  /** SR: a dirty or out-of-order room cannot take a guest who arrives now */
++  sr_blocked?: number
+   free: boolean
+   same_type: boolean
+   current: boolean
+@@ -82,7 +84,8 @@ export default function RoomChangeDialog(props: {
+         const want = props.initialRoom && list.find((r) => r.name === props.initialRoom)
+         if (!want || want.current) return
+         if (!want.same_type) setScope("all")
+-        if (want.free) setPick(want)
++        if (want.sr_blocked) setError(t("Room {room} is not ready. Pick a clean room.", { room: want.room_number }))
++        else if (want.free) setPick(want)
+         else setError(t("Room {room} is booked for these dates.", { room: want.room_number }))
+       })
+       .catch((e) => setError(serverError(e)))
+@@ -244,13 +247,13 @@ export default function RoomChangeDialog(props: {
+                     <button
+                       key={r.name}
+                       type="button"
+-                      disabled={!r.free}
++                      disabled={!r.free || !!r.sr_blocked}
+                       aria-pressed={pick?.name === r.name}
+                       onClick={() => { setPick(r); setError(null) }}
+-                      title={(r.free ? undefined : t("Booked for these dates"))}
++                      title={r.sr_blocked ? t("This room is not ready. Pick a clean room.") : (r.free ? undefined : t("Booked for these dates"))}
+                       className={cn(
+                         "rounded-lg border px-2.5 py-2 text-left transition-colors",
+-                        !r.free && "cursor-not-allowed border-dashed border-zinc-200 bg-zinc-50 opacity-50",
++                        (!r.free || !!r.sr_blocked) && "cursor-not-allowed border-dashed border-zinc-200 bg-zinc-50 opacity-50",
+                         r.free && pick?.name !== r.name && "border-zinc-200 hover:border-zinc-400",
+                         pick?.name === r.name && "border-brand-600 bg-brand-50 ring-2 ring-brand-600/30",
+                       )}
+@@ -265,7 +268,7 @@ export default function RoomChangeDialog(props: {
+                           r.free ? hkTone[r.housekeeping_status ?? ""] ?? "bg-zinc-100 text-zinc-600" : "bg-zinc-100 text-zinc-500",
+                         )}
+                       >
+-                        {r.free ? t(r.housekeeping_status || "-") : t("Booked")}
++                        {r.sr_blocked ? t("Not ready") : r.free ? t(r.housekeeping_status || "-") : t("Booked")}
+                       </span>
+                     </button>
+                   ))}
+diff --git a/frontend/src/components/SrCheckIn.tsx b/frontend/src/components/SrCheckIn.tsx
+index d987e18..0be36f6 100644
+--- a/frontend/src/components/SrCheckIn.tsx
++++ b/frontend/src/components/SrCheckIn.tsx
+@@ -314,6 +314,10 @@ export default function SrCheckIn(props: {
+       ]
+     : []
+   const chosenHk = roomOptions.find((x) => x.name === chosenRoom)?.housekeeping_status
++  // the hotel never gives a dirty room: the server refuses too (sr_customisation room_ready.py)
++  const notReady = (hk?: string | null) => hk === "Dirty" || hk === "Out of Order"
++  // a guest already in the room (detailsOnly) keeps saving details when housekeeping later marks it dirty
++  const roomNotReady = !detailsOnly && notReady(chosenHk)
+ 
+   return (
+     <Sheet
+@@ -334,7 +338,7 @@ export default function SrCheckIn(props: {
+           )}
+           <Button
+             className={cn("px-6", !error && "ms-auto")}
+-            disabled={busy || !flow || roomMissing || !!idBad || (!!earlyTo && !early)}
++            disabled={busy || !flow || roomMissing || roomNotReady || !!idBad || (!!earlyTo && !early)}
+             onClick={() => (unsaved.length > 0 ? setAskUnsaved(true) : void checkIn())}
+           >
+             {busy
+@@ -515,7 +519,7 @@ export default function SrCheckIn(props: {
+                   <select className={inputCls} value={chosenRoom} onChange={(e) => setRoom(e.target.value)} disabled={!!flow.room.entire_place || inHouse}>
+                     {!chosenRoom && <option value="">{t("Choose…")}</option>}
+                     {roomOptions.map((x) => (
+-                      <option key={x.name} value={x.name}>
++                      <option key={x.name} value={x.name} disabled={notReady(x.housekeeping_status)}>
+                         {t("Room {n}", { n: x.room_number })} · {t(x.housekeeping_status || "Unknown")}
+                       </option>
+                     ))}
+@@ -526,8 +530,8 @@ export default function SrCheckIn(props: {
+                     </Button>
+                   )}
+                 </div>
+-                {chosenHk === "Dirty" && (
+-                  <p className="mt-1 text-xs font-medium text-amber-700">{t("This room is not cleaned yet. Pick a clean room, or ask housekeeping first.")}</p>
++                {roomNotReady && (
++                  <p role="alert" className="mt-1 text-xs font-medium text-rose-700">{t("This room is not ready. Pick a clean room, or ask housekeeping first.")}</p>
+                 )}
+                 {roomOptions.length === 0 && !flow.room.entire_place && (
+                   <p className="mt-1 text-xs text-rose-700">{t("No free room of this type for these dates. Try an upgrade to another type.")}</p>

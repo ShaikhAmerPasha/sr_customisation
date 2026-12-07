@@ -1,6 +1,8 @@
+diff --git a/frontend/src/components/SrCheckIn.tsx b/frontend/src/components/SrCheckIn.tsx
+index 31f0e31..33b74b7 100644
 --- a/frontend/src/components/SrCheckIn.tsx
 +++ b/frontend/src/components/SrCheckIn.tsx
-@@ -153,7 +153,8 @@
+@@ -153,7 +153,8 @@ export default function SrCheckIn(props: {
    const r = flow?.reservation
    const assigned = flow?.room.room ?? null
    const chosenRoom = room || assigned || ""
@@ -10,7 +12,7 @@
    const set = (k: keyof typeof details, v: string) => {
      setDetails((d) => ({ ...d, [k]: v }))
      setDirty(true)
-@@ -218,12 +219,11 @@
+@@ -218,12 +219,11 @@ export default function SrCheckIn(props: {
          }))
        }
        const roomStep = flow.steps.find((s) => s.step_key === "assign_room")
@@ -26,7 +28,7 @@
        await call("kamra.checkin.set_room_charges", args({ allowed: allowCharges ? 1 : 0 }))
        if (signature) await call("kamra.checkin.sign_registration_card", args({ signature }))
        else if (onPaper) await call("kamra.checkin.sign_registration_card", args({ on_paper: 1 }))
-@@ -237,10 +237,13 @@
+@@ -237,10 +237,13 @@ export default function SrCheckIn(props: {
            /* already recorded */
          }
        }
@@ -44,7 +46,7 @@
        const picked = [...(flow.room.room ? [{ name: flow.room.room, room_number: flow.room.room_number ?? "" }] : []), ...flow.rooms]
          .find((x) => x.name === chosenRoom)
        setFinished({ room: picked?.room_number || flow.room.room_number || out.room })
-@@ -252,7 +255,7 @@
+@@ -252,7 +255,7 @@ export default function SrCheckIn(props: {
      }
    }
  
@@ -53,7 +55,7 @@
    const description = r
      ? `${r.name} · ${flow?.room.room_type_name ?? ""} · ${r.check_in_date} → ${r.check_out_date} · ${tn(r.adults, "{n} adult", "{n} adults")}${r.children ? ` + ${r.children}` : ""}`
      : undefined
-@@ -281,7 +284,7 @@
+@@ -281,7 +284,7 @@ export default function SrCheckIn(props: {
          <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900">
            <CircleCheck className="mt-0.5 size-6 shrink-0 text-emerald-600" aria-hidden />
            <p className="text-lg font-semibold">
@@ -62,7 +64,7 @@
                ? t("{name} is checked in to room {room}", { name: flow.reservation.guest_name, room: finished.room })
                : t("{name} is checked in", { name: flow.reservation.guest_name })}
            </p>
-@@ -322,7 +325,9 @@
+@@ -322,7 +325,9 @@ export default function SrCheckIn(props: {
            >
              {busy
                ? t("Saving…")
@@ -73,7 +75,7 @@
                  ? t("Move arrival and check in")
                  : roomMissing
                    ? t("Pick a room first")
-@@ -370,6 +375,12 @@
+@@ -370,6 +375,12 @@ export default function SrCheckIn(props: {
              )}
            </div>
  
@@ -86,7 +88,7 @@
            {earlyTo && early && (
              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                {t("Booked to arrive {date}. Checking in now moves the arrival to {target}: {n} extra night(s), total {old} → {new}.", {
-@@ -485,7 +496,7 @@
+@@ -485,7 +496,7 @@ export default function SrCheckIn(props: {
              <div className="space-y-3 lg:col-span-2">
                <Card title="Room">
                  <div className="flex items-center gap-2">
@@ -95,9 +97,11 @@
                      {!chosenRoom && <option value="">{t("Choose…")}</option>}
                      {roomOptions.map((x) => (
                        <option key={x.name} value={x.name}>
+diff --git a/frontend/src/screens/ReservationDetail.tsx b/frontend/src/screens/ReservationDetail.tsx
+index ac45dc2..a63f0a4 100644
 --- a/frontend/src/screens/ReservationDetail.tsx
 +++ b/frontend/src/screens/ReservationDetail.tsx
-@@ -382,7 +382,7 @@
+@@ -382,7 +382,7 @@ export default function ReservationDetail({
          {d.status === "Checked In" && (d.checkin_backfill?.length ?? 0) > 0 && (
            <Button variant="outline" disabled={busy} onClick={() => setCheckingIn(true)}>
              <TriangleAlert className="size-4 text-amber-600" />

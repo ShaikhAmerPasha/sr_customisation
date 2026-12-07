@@ -1,6 +1,9 @@
+diff --git a/frontend/src/AppShell.tsx b/frontend/src/AppShell.tsx
+index 7a65046..d1e4921 100644
 --- a/frontend/src/AppShell.tsx
 +++ b/frontend/src/AppShell.tsx
-@@ -692,6 +692,6 @@
+@@ -698,7 +698,7 @@ export default function AppShell() {
+       {!kiosk && !demoMode && properties.some((p) => p.name === property) && <SetupNag />}
        <div className="flex min-h-0 flex-1">
        {!kiosk && !topBar && (
 -      <aside className="hidden w-56 shrink-0 flex-col border-r border-zinc-200 bg-white px-3 py-5 sm:sticky sm:top-0 sm:flex sm:h-screen sm:overflow-y-auto sm:overscroll-contain">

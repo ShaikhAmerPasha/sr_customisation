@@ -1,6 +1,8 @@
+diff --git a/frontend/src/screens/TapeChart.tsx b/frontend/src/screens/TapeChart.tsx
+index 53bd677..f0d2b1f 100644
 --- a/frontend/src/screens/TapeChart.tsx
 +++ b/frontend/src/screens/TapeChart.tsx
-@@ -12,7 +12,8 @@
+@@ -12,7 +12,8 @@ import { Button } from "../components/ui/button"
  import { Sheet } from "../components/ui/sheet"
  import { cn } from "../lib/utils"
  import { parseDate, shiftDate } from "../lib/stay"
@@ -10,7 +12,7 @@
  import { useT, t as translate, uiDateLocale } from "../lib/i18n"
  import CheckOutDialog from "../components/CheckOutDialog"
  import CheckInDialog from "../components/CheckInDialog"
-@@ -40,6 +41,25 @@
+@@ -40,6 +41,25 @@ interface TapeBooking {
    group_booking?: string | null
    planned_check_in_time?: string | null
    planned_check_out_time?: string | null
@@ -36,7 +38,7 @@
  }
  
  /** "14:30:00" → "14:30" for display. */
-@@ -182,6 +202,9 @@
+@@ -182,6 +202,9 @@ export default function TapeChart() {
    const [start, setStart] = useState(todayIso())
    const [data, setData] = useState<TapeData | null>(null)
    const [sel, setSel] = useState<TapeBooking | null>(null)
@@ -46,7 +48,7 @@
    const [checkingOut, setCheckingOut] = useState<string | null>(null)
    const [checkingIn, setCheckingIn] = useState<string | null>(null)
    // the room move dialog (price preview + reason), from the panel or a drop
-@@ -265,6 +288,13 @@
+@@ -265,6 +288,13 @@ export default function TapeChart() {
  
    /** Open the stay panel. `dates` pre-fills Change dates (a dragged bar). */
    function openBooking(b: TapeBooking, dates?: { check_in: string; check_out: string }) {
@@ -60,7 +62,7 @@
      setSel(b)
      setError(null)
      setDatePreview(null)
-@@ -645,7 +675,9 @@
+@@ -645,7 +675,9 @@ export default function TapeChart() {
                              <button key={b.name}
                                type="button"
                                data-stay={b.name}
@@ -71,7 +73,7 @@
                                onClick={() => {
                                  if (suppressClick.current) return
                                  openBooking(b)
-@@ -662,7 +694,7 @@
+@@ -662,7 +694,7 @@ export default function TapeChart() {
                                  inConflict && "ring-2 ring-rose-500 ring-offset-1",
                                  dd && "pointer-events-none z-20 cursor-grabbing opacity-90 shadow-lg ring-2 ring-white",
                                )}
@@ -80,7 +82,7 @@
                                  (inConflict ? ` · ${t("CHANGEOVER CONFLICT")}` : ""))}>
                                {/* drag handles: arrival (not once checked in) and departure */}
                                {resizable && b.status === "Confirmed" && s0 >= 0 && (
-@@ -824,6 +856,12 @@
+@@ -824,6 +856,12 @@ export default function TapeChart() {
            }}
          />
        )}
@@ -93,7 +95,7 @@
        {sel && (
          <Sheet
            title={translate(sel.guest_name)}
-@@ -1100,3 +1138,54 @@
+@@ -1100,3 +1138,54 @@ function TapeHourly({
      </div>
    )
  }

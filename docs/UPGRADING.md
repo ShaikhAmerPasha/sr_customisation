@@ -7,9 +7,9 @@ sr_customisation changes Kamra without editing it. Two parts depend on Kamra's c
 | Backend wrappers, GST lookup, custom fields | `sr_customisation/rates.py`, `gst.py`, `fixtures/` | Kamra renames or changes a function or field we use |
 | Booking screen changes | `frontend_patches/*.patch`, built by `scripts/build_frontend.sh` | Kamra edits the same lines of `BookingDialog.tsx` etc. |
 
-If the screen build is missing or was made for another Kamra version, Kamra's own
-screens are served, so the site never breaks. We just lose our screen changes until
-the build is redone.
+`build_frontend.sh` stops with an error if any patch does not apply to the installed
+Kamra, so a Frappe Cloud build fails instead of shipping half our screens. The patches
+are ported to Kamra 2.8.7. A new Kamra release means re-checking them (below) before deploy.
 
 ## When Kamra releases something new
 
@@ -33,6 +33,11 @@ The patch cannot be applied as it is, because Kamra changed the same lines.
    marks the conflicts. Fix each one: keep Kamra's new feature and our change together.
 3. `git add -A frontend/src && git diff --cached HEAD -- frontend/src > frontend_patches/0001-compact-booking-dialog.patch`
 4. `npx tsc -b` in `frontend/` must be clean. Rebuild, test, commit in sr_customisation.
+
+For many patches at once, do it in a scratch git repo: commit the old Kamra, apply our
+patches one commit each, then `git rebase --onto <new Kamra> <old Kamra>` with `-X theirs`
+and fix the real conflicts in one extra patch (as `0048-port-to-kamra-2.8.7.patch` did).
+Write patches with `git diff -U1`, then check each applies cleanly and `npx tsc -b` passes.
 
 Keep each patch small and focused: the fewer lines we change in a Kamra file, the fewer conflicts.
 

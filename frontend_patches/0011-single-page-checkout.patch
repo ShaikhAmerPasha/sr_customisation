@@ -1,6 +1,8 @@
+diff --git a/frontend/src/components/CheckOutDialog.tsx b/frontend/src/components/CheckOutDialog.tsx
+index 21f41e7..92d5656 100644
 --- a/frontend/src/components/CheckOutDialog.tsx
 +++ b/frontend/src/components/CheckOutDialog.tsx
-@@ -11,7 +11,7 @@
+@@ -11,7 +11,7 @@ import { useT, t as translate, useUILanguage } from "../lib/i18n"
  import { cn } from "../lib/utils"
  import { Button } from "./ui/button"
  import { Sheet } from "./ui/sheet"
@@ -9,7 +11,7 @@
  import TillCard, { type TillState } from "./TillCard"
  import ChangeCompany from "./ChangeCompany"
  import FolioDiscount from "./FolioDiscount"
-@@ -233,19 +233,53 @@
+@@ -235,19 +235,53 @@ const inputCls =
    "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm " +
    "focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
  
@@ -65,7 +67,7 @@
        {props.children}
      </section>
    )
-@@ -288,7 +322,11 @@
+@@ -290,7 +324,11 @@ export default function CheckOutDialog(props: {
    const { t } = useT()
    const loc = useLocale()
    const { ensureUnlocked } = useCashierAuth()
@@ -78,7 +80,7 @@
    const [loadError, setLoadError] = useState<string | null>(null)
    const [error, setError] = useState<string | null>(null)
    const [busy, setBusy] = useState(false)
-@@ -313,7 +351,7 @@
+@@ -316,7 +354,7 @@ export default function CheckOutDialog(props: {
    const [companyOk, setCompanyOk] = useState(false)
    const [changingCompany, setChangingCompany] = useState(false)
    const [override, setOverride] = useState("")
@@ -87,7 +89,7 @@
    const [ticked, setTicked] = useState<Record<string, boolean>>({})
    const shown = useRef(new Set<StepKey>())
  
-@@ -336,6 +374,18 @@
+@@ -339,6 +377,18 @@ export default function CheckOutDialog(props: {
      void load()
    }, [load])
  
@@ -106,7 +108,7 @@
    // sensible defaults once the context arrives
    useEffect(() => {
      if (!ctx) return
-@@ -392,6 +442,14 @@
+@@ -395,6 +445,14 @@ export default function CheckOutDialog(props: {
    }
    for (const k of Object.keys(need) as StepKey[]) if (need[k]) shown.current.add(k)
  
@@ -121,7 +123,7 @@
    const settleDone = Boolean(ctx?.settled && !settleProblems.length)
    const steps: FlowStep[] = useMemo(() => {
      const done = (k: StepKey) => checkedOut && k !== "invoice"
-@@ -453,14 +511,6 @@
+@@ -456,14 +514,6 @@ export default function CheckOutDialog(props: {
      window.addEventListener("keydown", onKey)
      return () => window.removeEventListener("keydown", onKey)
    }, [current, guestSteps])
@@ -136,7 +138,7 @@
    // a stay leaving early opens on that step: it changes the bill
    const earlyShown = useRef(false)
    useEffect(() => {
-@@ -684,61 +734,42 @@
+@@ -688,61 +738,42 @@ export default function CheckOutDialog(props: {
    const close = checkedOut ? () => void finishCheckout() : props.onClose
    const r = ctx?.reservation
  
@@ -171,15 +173,6 @@
 -      continueDisabled = true
 -      disabledReason = t("Only Front Desk or a Hotel Admin can check the guest out.")
 -    }
--  }
--  if (current === "invoice") {
--    continueLabel = invoicesPending ? t("Generate invoices & finish") : t("Finish")
--    continueDisabled = !checkedOut || tillBlocksInvoice
--    onContinue = () => void finishCheckout()
--    if (tillBlocksInvoice)
--      disabledReason = t("Open your till above to issue the invoice.")
--  }
--
 +  // ---- footer: one button, and what still stops it ------------------------
 +  const why: string[] = []
 +  if (!checkedOut) {
@@ -191,7 +184,15 @@
 +    if (need.settle && !settleDone)
 +      why.push(ctx && !ctx.till.open ? t("Open your till, then collect or refund") : t("Collect or refund the balance"))
 +    if (ctx && !ctx.actions.can_check_out_role) why.push(t("Only Front Desk or a Hotel Admin can check the guest out"))
-+  }
+   }
+-  if (current === "invoice") {
+-    continueLabel = invoicesPending ? t("Generate invoices & finish") : t("Finish")
+-    continueDisabled = !checkedOut || tillBlocksInvoice
+-    onContinue = () => void finishCheckout()
+-    if (tillBlocksInvoice)
+-      disabledReason = t("Open your till above to issue the invoice.")
+-  }
+-
 +  const canGo = checkedOut
 +    ? !tillBlocksInvoice
 +    : !!ctx && why.length === 0 && (ctx.actions.can_checkout || !!(creditBlocked && credit?.can_override && override.trim() && ctx.settled))
@@ -233,7 +234,7 @@
    )
  
    return (
-@@ -761,16 +792,19 @@
+@@ -765,16 +796,19 @@ export default function CheckOutDialog(props: {
        )}
        {loadError && !ctx && <p role="alert" className="text-sm text-rose-700">{loadError}</p>}
        {ctx && r && (
@@ -263,7 +264,7 @@
  
            {ctx.sop.next_tip && !checkedOut && (
              <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
-@@ -779,8 +813,66 @@
+@@ -783,8 +817,66 @@ export default function CheckOutDialog(props: {
              </div>
            )}
  
@@ -332,7 +333,7 @@
                <Problems items={reviewProblems} folioLink={folioLink} />
                {ctx.notices.length > 0 && (
                  <ul className="space-y-1 rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
-@@ -853,7 +945,9 @@
+@@ -857,7 +949,9 @@ export default function CheckOutDialog(props: {
                {ctx.bill_split && (ctx.bill_split.will_post > EPS
                  || ctx.bill_split.pending_not_on_folio > EPS
                  || Math.abs(ctx.bill_split.at_checkout - ctx.bill_split.on_folio_now) > EPS) && (
@@ -343,7 +344,7 @@
                    <p className="mb-2 text-sm text-zinc-700">
                      {t("Folio View shows what is posted today. Check-out uses the full stay once remaining nights are posted.")}
                    </p>
-@@ -911,7 +1005,8 @@
+@@ -915,7 +1009,8 @@ export default function CheckOutDialog(props: {
                        ))}
                      </ul>
                    )}
@@ -353,7 +354,7 @@
                )}
  
                <Section title={t("Stay summary")}>
-@@ -1005,6 +1100,9 @@
+@@ -1009,6 +1104,9 @@ export default function CheckOutDialog(props: {
                  </Section>
                )}
  
@@ -363,7 +364,7 @@
                {GROUP_ORDER.filter((g) => ctx.groups[g]).map((g) => {
                  const grp = ctx.groups[g]
                  return (
-@@ -1034,6 +1132,8 @@
+@@ -1038,6 +1136,8 @@ export default function CheckOutDialog(props: {
                    </Section>
                  )
                })}
@@ -372,7 +373,7 @@
  
                <ul className="space-y-1 text-xs text-zinc-500">
                  {ctx.folios.map((f) => (
-@@ -1064,65 +1164,7 @@
+@@ -1068,65 +1168,7 @@ export default function CheckOutDialog(props: {
              </div>
            )}
  
@@ -439,7 +440,7 @@
              <div className="space-y-4">
                <Section title={t("Late check-out")} tone="warn">
                  <p className="text-sm text-zinc-700">
-@@ -1167,7 +1209,7 @@
+@@ -1178,7 +1220,7 @@ export default function CheckOutDialog(props: {
              </div>
            )}
  
@@ -448,7 +449,7 @@
              <div className="space-y-4">
                <Problems items={blockersFor("company")} />
                <Section title={t("What the company pays")} tone="info">
-@@ -1223,20 +1265,11 @@
+@@ -1234,20 +1276,11 @@ export default function CheckOutDialog(props: {
                    onChange={(e) => setCompanyOk(e.target.checked)} />
                  {t("I confirmed with the guest that the company pays this part of the bill.")}
                </label>
@@ -471,7 +472,7 @@
                <Problems items={settleProblems.filter((b) => !(b.code === "till_closed" && ctx.till.can_open))}
                  folioLink={folioLink} />
                {(ctx.collect.length > 0 || ctx.refunds.length > 0) && (
-@@ -1395,7 +1428,7 @@
+@@ -1406,7 +1439,7 @@ export default function CheckOutDialog(props: {
              </div>
            )}
  
@@ -480,7 +481,7 @@
              <div className="space-y-3">
                <div className="flex flex-wrap items-center justify-between gap-2">
                  <p className="text-sm text-zinc-600">
-@@ -1453,27 +1486,10 @@
+@@ -1464,27 +1497,10 @@ export default function CheckOutDialog(props: {
              </div>
            )}
  
@@ -510,7 +511,7 @@
                {ctx.pending_bills.some((b) => b.billable) && (
                  <Section title={t("Still not on the bill")} tone="warn">
                    <ul className="space-y-1 text-sm text-zinc-700">
-@@ -1485,7 +1501,7 @@
+@@ -1496,7 +1512,7 @@ export default function CheckOutDialog(props: {
                      ))}
                    </ul>
                    <p className="mt-2 text-xs text-amber-800">
@@ -519,7 +520,7 @@
                    </p>
                  </Section>
                )}
-@@ -1512,14 +1528,11 @@
+@@ -1523,14 +1539,11 @@ export default function CheckOutDialog(props: {
                    </ul>
                  </Section>
                )}

@@ -1,5 +1,5 @@
 diff --git a/frontend/src/components/GroupBookingDialog.tsx b/frontend/src/components/GroupBookingDialog.tsx
-index 17ed9f45..f8b5f159 100644
+index 17ed9f4..f8b5f15 100644
 --- a/frontend/src/components/GroupBookingDialog.tsx
 +++ b/frontend/src/components/GroupBookingDialog.tsx
 @@ -1,5 +1,5 @@

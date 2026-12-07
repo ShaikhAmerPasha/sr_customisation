@@ -1,3 +1,257 @@
+diff --git a/frontend/src/screens/POS.tsx b/frontend/src/screens/POS.tsx
+index caf9850..ada7306 100644
+--- a/frontend/src/screens/POS.tsx
++++ b/frontend/src/screens/POS.tsx
+@@ -7,6 +7,7 @@ import {
+   SlidersHorizontal,
+ } from "lucide-react"
+ import PosSidePanel from "./pos/PosSidePanel"
++import PosFloor from "./pos/PosFloor"
+ import SettleSheet from "./pos/SettleSheet"
+ import OpenBillsPopup from "./pos/OpenBillsPopup"
+ import UnsentDialog from "./pos/UnsentDialog"
+@@ -64,8 +65,9 @@ interface Outlet {
+   prices_include_tax?: number | null
+   prices_include_levy?: number | null
+ }
+-interface OpenOrder {
++export interface OpenOrder {
+   name: string
++  room?: string | null
+   label: string
+   status: string
+   order_total: number
+@@ -88,7 +90,7 @@ interface TableBill {
+   order_total: number
+   state: "running" | "fired" | "ready"
+ }
+-interface TableTile {
++export interface TableTile {
+   table: string
+   seats: number | null
+   area: string | null
+@@ -220,7 +222,7 @@ interface Detail {
+ type OrderType = "Dine In" | "Room Service" | "Takeaway" | "Delivery"
+ const ORDER_TYPES: OrderType[] = ["Dine In", "Room Service", "Takeaway", "Delivery"]
+ /** A room with a checked-in guest - the only kind that can take a room charge. */
+-interface InHouseRoom {
++export interface InHouseRoom {
+   room: string; room_number: string; guest_name: string | null; reservation: string
+   /** the check-in's decision; a blocked room cannot take a room charge */
+   room_charges_allowed?: 0 | 1
+@@ -452,6 +454,10 @@ export default function POS() {
+   const [moreOpen, setMoreOpen] = useState(false)
+   const [billMenuOpen, setBillMenuOpen] = useState(false)
+   const [billsPopupOpen, setBillsPopupOpen] = useState(false)
++  // the Floor (every table and room as a tile) is where the till starts; a tap on a tile leaves it
++  const [floorOpen, setFloorOpen] = useState(true)
++  const [floorMode, setFloorMode] = useState<"tables" | "rooms">("tables")
++  const [tablesLoaded, setTablesLoaded] = useState(false)
+   const navigate = useNavigate()
+   const { floorOn, kioskOn, browserFs, toggleBrowserFs, toggleFocus, exitFloor } =
+     useFloorFullscreen(rootRef)
+@@ -518,7 +524,7 @@ export default function POS() {
+     call<OpenOrder[]>("kamra.pos.open_orders", { outlet })
+       .then((rows) => { setOpen(rows); closedCheck.current(rows) }).catch(() => {})
+     call<{ tables: TableTile[] }>("kamra.pos.table_map", { outlet })
+-      .then((d) => setTables(d.tables)).catch(() => {})
++      .then((d) => { setTables(d.tables); setTablesLoaded(true) }).catch(() => setTablesLoaded(true))
+     call<RecentOrder[]>("kamra.pos.recent_orders", { outlet }).then(setRecent).catch(() => {})
+     setPanelKey((k) => k + 1)
+   }, [outlet])
+@@ -542,6 +548,7 @@ export default function POS() {
+   }
+   function newOrder(atTable?: string) {
+     setSelected(null); setDetail(null); setRoom(""); setPostRoom(""); resetPanel()
++    setFloorOpen(false)
+     setTable(atTable || ""); setCustomTable(false)
+     setGuests(""); setCustName(""); setCustPhone(""); setCustAddr("")
+     setWaiter("")
+@@ -550,6 +557,24 @@ export default function POS() {
+     setTablesOpen(false)
+     setMobilePane("menu") // a fresh bill starts at the menu on a phone
+   }
++  /** After a sale, a KOT or a cancel the dine-in and room-service till returns to the Floor,
++   *  where the tile now shows the new state. Takeaway and delivery stay on a clean till. */
++  function backToFloor() {
++    const ot = selected && detail ? detail.order_type : orderType
++    newOrder()
++    if (ot === "Dine In" || ot === "Room Service") { setOrderType(ot); setFloorMode(ot === "Room Service" ? "rooms" : "tables"); setFloorOpen(true) }
++  }
++  /** Floor: a vacant room starts a room-service bill for that room. */
++  function startRoomOrder(r: InHouseRoom) {
++    newOrder(); setOrderType("Room Service"); setRoom(r.room)
++  }
++  /** Floor: a table that was being cleaned is marked clean; the captain stays on the Floor. */
++  async function markClean(tile: TableTile) {
++    await act(async () => {
++      await call("kamra.pos.mark_table_clean", { outlet, table_no: tile.table })
++      loadOpen()
++    })
++  }
+   /** Cart / draft table pick - same rules as the Tables drawer. */
+   function pickCartTable(value: string) {
+     if (value === "__custom__") {
+@@ -579,6 +604,7 @@ export default function POS() {
+   }
+   async function openTab(name: string, opts?: { popup?: boolean }) {
+     setSelected(name); resetPanel()
++    setFloorOpen(false)
+     setTablesOpen(false)
+     setMobilePane("bill") // an existing bill opens on the bill on a phone
+     if (opts?.popup) setBillsPopupOpen(true)
+@@ -886,17 +912,18 @@ export default function POS() {
+           })))
+         if (detail) maybePrintKot(kot, orderLabel(detail), detail.order_type,
+           detail.customer_name, detail.delivery_address, detail.nc_authorized_by)
+-        // the till is free now; the bill panel catches up in the background
+-        void reloadDetail().catch(() => {})
++        setCart([])
++        // the KOT is sent: back to the Floor (the bill stays one tap away on its tile)
++        backToFloor()
+       })
+     } else {
+       if (cart.length === 0) return
+-      await act(async () => { await createBill(true); newOrder() })
++      await act(async () => { await createBill(true); backToFloor() })
+     }
+   }
+   async function hold() { // F5 - park the bill without firing
+-    if (busy || selected || cart.length === 0) return
+-    await act(async () => { await createBill(false); newOrder() })
++    if (selected || cart.length === 0) return
++    await act(async () => { await createBill(false); backToFloor() })
+   }
+   function openSettle() { setSettling(true); setSheetNc(false) }
+   // dishes of the open bill the kitchen has not had
+@@ -969,7 +996,7 @@ export default function POS() {
+       await ensureUnlocked()
+       await call("kamra.pos.pay_order", { order, mode, ...cardArgs(mode, card?.network, card?.last4) })
+       await sendBill(order)
+-      newOrder()
++      backToFloor()
+     })
+   }
+   /** Close at zero: Deliver posts NC bills / room-service to their homes. */
+@@ -977,7 +1004,7 @@ export default function POS() {
+     if (!selected) return
+     await act(async () => {
+       await call("kamra.pos.deliver_order", { order: selected })
+-      newOrder()
++      backToFloor()
+     })
+   }
+   /** A dine-in guest signs the bill to their room: link the stay, then
+@@ -989,7 +1016,7 @@ export default function POS() {
+       await call("kamra.pos.charge_to_room", { order, room: postRoom })
+       await call("kamra.pos.deliver_order", { order })
+       setPostRoom("")
+-      newOrder()
++      backToFloor()
+     })
+   }
+   /** The Complimentary tender: authorize the NC, then close the bill at zero. */
+@@ -1000,7 +1027,7 @@ export default function POS() {
+         order: selected, authorized_by: ncBy, note: ncNote, undo: 0,
+       })
+       await call("kamra.pos.deliver_order", { order: selected })
+-      newOrder()
++      backToFloor()
+     })
+   }
+   /** Bills and KOTs print on different stations. A bill printer set up for
+@@ -1080,8 +1107,7 @@ export default function POS() {
+     await act(async () => {
+       await selfApproval(detail?.kitchen_lines ?? 0)
+       await call("kamra.pos.cancel_order", { order: selected, ...a })
+-      forgetBill(selected)
+-      newOrder()
++      backToFloor()
+     })
+   }
+   function toggleSplitSel(row: string) {
+@@ -1182,6 +1208,9 @@ export default function POS() {
+   const billItemCount = (selected && detail ? detail.items.filter((i) => !i.voided).length : 0)
+     + cart.reduce((s, l) => s + l.qty, 0)
+ 
++  // the Floor is a tablet/desktop screen: phones keep their own Tables / Menu / Bill panes
++  const showFloor = floorOpen
++
+   /* Tables / open bills / recent: drawer on tablet+desktop, own pane on phones.
+      Menu + bill own the main row so items stay visible (POSNext-style). */
+   const tablesPane = (
+@@ -1475,7 +1504,7 @@ export default function POS() {
+           <UtensilsCrossed className="size-5 text-brand-600" />
+           <span className="hidden sm:inline">{t("Restaurant POS")}</span>
+           <select className={inputCls + " !w-auto font-normal"} value={outlet} onChange={(e) => {
+-            setOutlet(e.target.value); newOrder()
++            setOutlet(e.target.value); newOrder(); setFloorOpen(true); setTablesLoaded(false); setTables([])
+             try { localStorage.setItem(OUTLET_KEY, e.target.value) } catch { /* private mode */ }
+           }}>
+             {outlets.map((o) => <option key={o.name} value={o.name}>{o.outlet_name}</option>)}
+@@ -1483,7 +1512,7 @@ export default function POS() {
+         </h1>
+         <div className="flex rounded-xl border border-zinc-200 bg-white p-1 shadow-sm">
+           {ORDER_TYPES.map((ot) => (
+-            <button key={ot} onClick={() => { setOrderType(ot); if (selected) newOrder(); }}
++            <button key={ot} onClick={() => { setOrderType(ot); if (selected) newOrder(); setFloorOpen(ot === "Dine In" || ot === "Room Service"); if (ot === "Room Service") setFloorMode("rooms"); else if (ot === "Dine In") setFloorMode("tables") }}
+               className={"rounded-lg px-3 py-1.5 text-sm transition " +
+                 ((selected && detail ? detail.order_type : orderType) === ot
+                   ? "bg-brand-600 font-semibold text-white"
+@@ -1493,9 +1522,9 @@ export default function POS() {
+           ))}
+         </div>
+         <div className="flex flex-wrap items-center gap-2">
+-          <button type="button" onClick={() => setTablesOpen(true)}
++          <button type="button" onClick={() => setFloorOpen(true)}
+             className="hidden items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-2.5 py-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-50 md:inline-flex">
+-            <LayoutGrid className="size-4" />{t("Tables")}
++            <LayoutGrid className="size-4" />{t("Floor")}
+             {tables.filter((x) => x.state !== "vacant" && x.state !== "cleaning").length > 0 && (
+               <span className="rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                 {tables.filter((x) => x.state !== "vacant" && x.state !== "cleaning").length}
+@@ -1648,7 +1677,7 @@ export default function POS() {
+         </div>
+       )}
+       {open.length > 0 && (
+-        <div className="shrink-0">
++        <div className={cn("shrink-0", showFloor && "md:hidden")}>
+           <RunningStrip
+             waitingOn={waitingOn}
+             open={open}
+@@ -1659,7 +1688,28 @@ export default function POS() {
+         </div>
+       )}
+ 
+-      <div className="flex min-h-0 flex-1 items-stretch gap-3">
++      {showFloor && (
++        <div className="hidden min-h-0 flex-1 md:flex">
++          <PosFloor
++            mode={tablesLoaded && tables.length === 0 ? "rooms" : floorMode}
++            onMode={setFloorMode}
++            loaded={tablesLoaded} tables={tables} rooms={rooms} open={open} busy={busy}
++            hasBill={!!selected || cart.length > 0}
++            onBackToBill={() => setFloorOpen(false)}
++            onOpenBill={(n) => void openTab(n)}
++            onNewTable={(tb) => newOrder(tb)}
++            onRoomOrder={startRoomOrder}
++            onSeat={(tl) => void seatReservation(tl)}
++            onCloseRes={(tl, st) => void closeReservation(tl, st)}
++            onClean={(tl) => void markClean(tl)}
++            onTemp={() => { newOrder(); setOrderType("Dine In"); setCustomTable(true) }}
++            onReserve={() => { setReserveOpen(true); setTablesOpen(true) }}
++            refreshRooms={loadRooms}
++          />
++        </div>
++      )}
++
++      <div className={cn("flex min-h-0 flex-1 items-stretch gap-3", showFloor && "md:hidden")}>
+         {/* tables: phone pane only - desktop uses the header drawer */}
+         <div className={cn("min-h-0 w-full flex-col gap-2 overflow-y-auto md:hidden",
+           mobilePane === "tables" ? "flex" : "hidden")}>
+diff --git a/frontend/src/screens/pos/PosFloor.tsx b/frontend/src/screens/pos/PosFloor.tsx
+new file mode 100644
+index 0000000..99f999a
 --- /dev/null
 +++ b/frontend/src/screens/pos/PosFloor.tsx
 @@ -0,0 +1,360 @@
@@ -361,249 +615,3 @@
 +    </div>
 +  )
 +}
---- a/frontend/src/screens/POS.tsx
-+++ b/frontend/src/screens/POS.tsx
-@@ -7,6 +7,7 @@
-   SlidersHorizontal,
- } from "lucide-react"
- import PosSidePanel from "./pos/PosSidePanel"
-+import PosFloor from "./pos/PosFloor"
- import SettleSheet from "./pos/SettleSheet"
- import OpenBillsPopup from "./pos/OpenBillsPopup"
- import OrderHistory from "./pos/OrderHistory"
-@@ -53,8 +54,9 @@
-   levy_percent?: number | null
-   levy_taxable?: number | null
- }
--interface OpenOrder {
-+export interface OpenOrder {
-   name: string
-+  room?: string | null
-   label: string
-   status: string
-   order_total: number
-@@ -77,7 +79,7 @@
-   order_total: number
-   state: "running" | "fired" | "ready"
- }
--interface TableTile {
-+export interface TableTile {
-   table: string
-   seats: number | null
-   area: string | null
-@@ -190,7 +192,7 @@
- type OrderType = "Dine In" | "Room Service" | "Takeaway" | "Delivery"
- const ORDER_TYPES: OrderType[] = ["Dine In", "Room Service", "Takeaway", "Delivery"]
- /** A room with a checked-in guest - the only kind that can take a room charge. */
--interface InHouseRoom {
-+export interface InHouseRoom {
-   room: string; room_number: string; guest_name: string | null; reservation: string
-   /** the check-in's decision; a blocked room cannot take a room charge */
-   room_charges_allowed?: 0 | 1
-@@ -306,6 +308,10 @@
-   const [moreOpen, setMoreOpen] = useState(false)
-   const [billMenuOpen, setBillMenuOpen] = useState(false)
-   const [billsPopupOpen, setBillsPopupOpen] = useState(false)
-+  // the Floor (every table and room as a tile) is where the till starts; a tap on a tile leaves it
-+  const [floorOpen, setFloorOpen] = useState(true)
-+  const [floorMode, setFloorMode] = useState<"tables" | "rooms">("tables")
-+  const [tablesLoaded, setTablesLoaded] = useState(false)
-   const navigate = useNavigate()
-   const { floorOn, kioskOn, browserFs, toggleBrowserFs, toggleFocus, exitFloor } =
-     useFloorFullscreen(rootRef)
-@@ -371,7 +377,7 @@
-     if (!outlet) return
-     call<OpenOrder[]>("kamra.pos.open_orders", { outlet }).then(setOpen).catch(() => {})
-     call<{ tables: TableTile[] }>("kamra.pos.table_map", { outlet })
--      .then((d) => setTables(d.tables)).catch(() => {})
-+      .then((d) => { setTables(d.tables); setTablesLoaded(true) }).catch(() => setTablesLoaded(true))
-     call<RecentOrder[]>("kamra.pos.recent_orders", { outlet }).then(setRecent).catch(() => {})
-     setPanelKey((k) => k + 1)
-   }, [outlet])
-@@ -395,6 +401,7 @@
-   }
-   function newOrder(atTable?: string) {
-     setSelected(null); setDetail(null); setRoom(""); setPostRoom(""); resetPanel()
-+    setFloorOpen(false)
-     setTable(atTable || ""); setCustomTable(false)
-     setGuests(""); setCustName(""); setCustPhone(""); setCustAddr("")
-     setWaiter("")
-@@ -403,6 +410,24 @@
-     setTablesOpen(false)
-     setMobilePane("menu") // a fresh bill starts at the menu on a phone
-   }
-+  /** After a sale, a KOT or a cancel the dine-in and room-service till returns to the Floor,
-+   *  where the tile now shows the new state. Takeaway and delivery stay on a clean till. */
-+  function backToFloor() {
-+    const ot = selected && detail ? detail.order_type : orderType
-+    newOrder()
-+    if (ot === "Dine In" || ot === "Room Service") { setOrderType(ot); setFloorMode(ot === "Room Service" ? "rooms" : "tables"); setFloorOpen(true) }
-+  }
-+  /** Floor: a vacant room starts a room-service bill for that room. */
-+  function startRoomOrder(r: InHouseRoom) {
-+    newOrder(); setOrderType("Room Service"); setRoom(r.room)
-+  }
-+  /** Floor: a table that was being cleaned is marked clean; the captain stays on the Floor. */
-+  async function markClean(tile: TableTile) {
-+    await act(async () => {
-+      await call("kamra.pos.mark_table_clean", { outlet, table_no: tile.table })
-+      loadOpen()
-+    })
-+  }
-   /** Cart / draft table pick - same rules as the Tables drawer. */
-   function pickCartTable(value: string) {
-     if (value === "__custom__") {
-@@ -432,6 +457,7 @@
-   }
-   async function openTab(name: string, opts?: { popup?: boolean }) {
-     setSelected(name); resetPanel()
-+    setFloorOpen(false)
-     setTablesOpen(false)
-     setMobilePane("bill") // an existing bill opens on the bill on a phone
-     if (opts?.popup) setBillsPopupOpen(true)
-@@ -682,17 +708,17 @@
-         if (detail) maybePrintKot(kot, orderLabel(detail), detail.order_type,
-           detail.customer_name, detail.delivery_address, detail.nc_authorized_by)
-         setCart([])
--        // the till is free now; the bill panel catches up in the background
--        void reloadDetail().catch(() => {})
-+        // the KOT is sent: back to the Floor (the bill stays one tap away on its tile)
-+        backToFloor()
-       })
-     } else {
-       if (cart.length === 0) return
--      await act(async () => { await createBill(true); newOrder() })
-+      await act(async () => { await createBill(true); backToFloor() })
-     }
-   }
-   async function hold() { // F5 - park the bill without firing
-     if (selected || cart.length === 0) return
--    await act(async () => { await createBill(false); newOrder() })
-+    await act(async () => { await createBill(false); backToFloor() })
-   }
-   async function proceedToPay() { // F4 - opens the settle overlay
-     setBillMenuOpen(false)
-@@ -715,7 +741,7 @@
-       await ensureUnlocked()
-       await call("kamra.pos.pay_order", { order, mode, ...cardArgs(mode, card?.network, card?.last4) })
-       await sendBill(order)
--      newOrder()
-+      backToFloor()
-     })
-   }
-   /** Close at zero: Deliver posts NC bills / room-service to their homes. */
-@@ -723,7 +749,7 @@
-     if (!selected) return
-     await act(async () => {
-       await call("kamra.pos.deliver_order", { order: selected })
--      newOrder()
-+      backToFloor()
-     })
-   }
-   /** A dine-in guest signs the bill to their room: link the stay, then
-@@ -735,7 +761,7 @@
-       await call("kamra.pos.charge_to_room", { order, room: postRoom })
-       await call("kamra.pos.deliver_order", { order })
-       setPostRoom("")
--      newOrder()
-+      backToFloor()
-     })
-   }
-   /** The Complimentary tender: authorize the NC, then close the bill at zero. */
-@@ -746,7 +772,7 @@
-         order: selected, authorized_by: ncBy, note: ncNote, undo: 0,
-       })
-       await call("kamra.pos.deliver_order", { order: selected })
--      newOrder()
-+      backToFloor()
-     })
-   }
-   /** Bills and KOTs print on different stations. A bill printer set up for
-@@ -826,7 +852,7 @@
-     await act(async () => {
-       await selfApproval(detail?.kitchen_lines ?? 0)
-       await call("kamra.pos.cancel_order", { order: selected, ...a })
--      newOrder()
-+      backToFloor()
-     })
-   }
-   function toggleSplitSel(row: string) {
-@@ -925,6 +951,9 @@
-   const billItemCount = (selected && detail ? detail.items.filter((i) => !i.voided).length : 0)
-     + cart.reduce((s, l) => s + l.qty, 0)
- 
-+  // the Floor is a tablet/desktop screen: phones keep their own Tables / Menu / Bill panes
-+  const showFloor = floorOpen
-+
-   /* Tables / open bills / recent: drawer on tablet+desktop, own pane on phones.
-      Menu + bill own the main row so items stay visible (POSNext-style). */
-   const tablesPane = (
-@@ -1210,7 +1239,7 @@
-           <UtensilsCrossed className="size-5 text-brand-600" />
-           <span className="hidden sm:inline">{t("Restaurant POS")}</span>
-           <select className={inputCls + " !w-auto font-normal"} value={outlet} onChange={(e) => {
--            setOutlet(e.target.value); newOrder()
-+            setOutlet(e.target.value); newOrder(); setFloorOpen(true); setTablesLoaded(false); setTables([])
-             try { localStorage.setItem(OUTLET_KEY, e.target.value) } catch { /* private mode */ }
-           }}>
-             {outlets.map((o) => <option key={o.name} value={o.name}>{o.outlet_name}</option>)}
-@@ -1218,7 +1247,7 @@
-         </h1>
-         <div className="flex rounded-xl border border-zinc-200 bg-white p-1 shadow-sm">
-           {ORDER_TYPES.map((ot) => (
--            <button key={ot} onClick={() => { setOrderType(ot); if (selected) newOrder(); }}
-+            <button key={ot} onClick={() => { setOrderType(ot); if (selected) newOrder(); setFloorOpen(ot === "Dine In" || ot === "Room Service"); if (ot === "Room Service") setFloorMode("rooms"); else if (ot === "Dine In") setFloorMode("tables") }}
-               className={"rounded-lg px-3 py-1.5 text-sm transition " +
-                 ((selected && detail ? detail.order_type : orderType) === ot
-                   ? "bg-brand-600 font-semibold text-white"
-@@ -1228,9 +1257,9 @@
-           ))}
-         </div>
-         <div className="flex flex-wrap items-center gap-2">
--          <button type="button" onClick={() => setTablesOpen(true)}
-+          <button type="button" onClick={() => setFloorOpen(true)}
-             className="hidden items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-2.5 py-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-50 md:inline-flex">
--            <LayoutGrid className="size-4" />{t("Tables")}
-+            <LayoutGrid className="size-4" />{t("Floor")}
-             {tables.filter((x) => x.state !== "vacant" && x.state !== "cleaning").length > 0 && (
-               <span className="rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                 {tables.filter((x) => x.state !== "vacant" && x.state !== "cleaning").length}
-@@ -1382,7 +1411,7 @@
-         </div>
-       )}
-       {open.length > 0 && (
--        <div className="shrink-0">
-+        <div className={cn("shrink-0", showFloor && "md:hidden")}>
-           <RunningStrip
-             open={open}
-             selected={selected}
-@@ -1392,7 +1421,28 @@
-         </div>
-       )}
- 
--      <div className="flex min-h-0 flex-1 items-stretch gap-3">
-+      {showFloor && (
-+        <div className="hidden min-h-0 flex-1 md:flex">
-+          <PosFloor
-+            mode={tablesLoaded && tables.length === 0 ? "rooms" : floorMode}
-+            onMode={setFloorMode}
-+            loaded={tablesLoaded} tables={tables} rooms={rooms} open={open} busy={busy}
-+            hasBill={!!selected || cart.length > 0}
-+            onBackToBill={() => setFloorOpen(false)}
-+            onOpenBill={(n) => void openTab(n)}
-+            onNewTable={(tb) => newOrder(tb)}
-+            onRoomOrder={startRoomOrder}
-+            onSeat={(tl) => void seatReservation(tl)}
-+            onCloseRes={(tl, st) => void closeReservation(tl, st)}
-+            onClean={(tl) => void markClean(tl)}
-+            onTemp={() => { newOrder(); setOrderType("Dine In"); setCustomTable(true) }}
-+            onReserve={() => { setReserveOpen(true); setTablesOpen(true) }}
-+            refreshRooms={loadRooms}
-+          />
-+        </div>
-+      )}
-+
-+      <div className={cn("flex min-h-0 flex-1 items-stretch gap-3", showFloor && "md:hidden")}>
-         {/* tables: phone pane only - desktop uses the header drawer */}
-         <div className={cn("min-h-0 w-full flex-col gap-2 overflow-y-auto md:hidden",
-           mobilePane === "tables" ? "flex" : "hidden")}>

@@ -1,0 +1,112 @@
+diff --git a/frontend/src/screens/POS.tsx b/frontend/src/screens/POS.tsx
+index 13df51c..89b0c5c 100644
+--- a/frontend/src/screens/POS.tsx
++++ b/frontend/src/screens/POS.tsx
+@@ -265,2 +265,3 @@ export default function POS() {
+   const [rooms, setRooms] = useState<InHouseRoom[]>([])
++  const [roomNums, setRoomNums] = useState<Record<string, number>>({}) // SR: room id -> its R number (R1, R2 ...)
+   const [cats, setCats] = useState<{ category: string; items: MenuItem[] }[]>([])
+@@ -484,2 +485,5 @@ export default function POS() {
+       .catch(() => {})
++    call<Record<string, number>>("sr_customisation.room_tables.numbers", { property: getCurrentProperty() })
++      .then((d) => setRoomNums(d || {}))
++      .catch(() => {})
+   }
+@@ -1695,3 +1699,3 @@ export default function POS() {
+             onMode={setFloorMode}
+-            loaded={tablesLoaded} tables={tables} rooms={rooms} open={open} busy={busy}
++            loaded={tablesLoaded} tables={tables.filter((x) => !x.temp)} rooms={rooms} roomNums={roomNums} open={open} busy={busy}
+             hasBill={!!selected || cart.length > 0}
+diff --git a/frontend/src/screens/pos/PosFloor.tsx b/frontend/src/screens/pos/PosFloor.tsx
+index 99f999a..9c65812 100644
+--- a/frontend/src/screens/pos/PosFloor.tsx
++++ b/frontend/src/screens/pos/PosFloor.tsx
+@@ -51,2 +51,4 @@ export interface PosFloorProps {
+   rooms: InHouseRoom[]
++  /** room id -> R number; an in-house room with a number is also a table in "Room tables" */
++  roomNums: Record<string, number>
+   open: OpenOrder[]
+@@ -122,2 +124,33 @@ export default function PosFloor(p: PosFloorProps) {
+ 
++  /** One in-house room as a tile; `tag` (R3) leads the label when it is shown as a room table. */
++  function roomTile(r: InHouseRoom, tag?: string) {
++    const bills = roomBills(r)
++    const blocked = Number(r.room_charges_allowed ?? 1) === 0
++    const state = bills.length ? roomBillState(bills) : "vacant"
++    const total = bills.reduce((s, o) => s + (o.order_total || 0), 0)
++    const oldest = bills.map((o) => o.creation).sort()[0]
++    return (
++      <button key={r.room} type="button" onClick={() => tapRoom(r)}
++        className={cn("relative flex min-h-[4.75rem] flex-col rounded-xl border p-2.5 text-left transition",
++          blocked ? BLOCKED_TILE : TILE[state])}>
++        {bills.length > 1 && (
++          <span className="absolute -right-1.5 -top-1.5 flex items-center gap-0.5 rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
++            <Users className="size-2.5" />{bills.length}
++          </span>
++        )}
++        <div className="flex items-baseline justify-between gap-1">
++          <span className="flex items-center gap-1 truncate text-base font-bold"><BedDouble className="size-3.5 shrink-0 opacity-60" />{tag ?? roomNo(r)}</span>
++          {bills.length > 0 && <span className="shrink-0 text-[10px] font-medium opacity-60">{since(oldest)}</span>}
++        </div>
++        <span className="truncate text-xs">{tag ? `${roomNo(r)} · ` : ""}{r.guest_name || "-"}</span>
++        <span className="text-[10px] font-semibold uppercase tracking-wide opacity-70">
++          {blocked ? t("No room charges") : bills.length ? t(LABEL[state]) : t("In house")}
++        </span>
++        {bills.length > 0 && <span className="mt-auto text-xs font-semibold tabular-nums">{cur()}{fmtAmount(total)}</span>}
++      </button>
++    )
++  }
++
++  const roomTables = rooms.filter((r) => p.roomNums[r.room]).sort((a, b) => p.roomNums[a.room] - p.roomNums[b.room])
++
+   const pickedTable = pick?.startsWith("t:") ? p.tables.find((x) => x.table === pick.slice(2)) : undefined
+@@ -161,6 +194,2 @@ export default function PosFloor(p: PosFloorProps) {
+             </button>
+-            <button type="button" onClick={p.onTemp}
+-              className="rounded-lg border border-dashed border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-500 hover:border-brand-500 hover:text-brand-700">
+-              <Plus className="me-0.5 inline size-3" />{t("Temp table")}
+-            </button>
+           </>
+@@ -220,2 +249,11 @@ export default function PosFloor(p: PosFloorProps) {
+ 
++        {isTables && roomTables.length > 0 && (
++          <section className="mb-4">
++            <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">{t("Room tables")}</h3>
++            <div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-2.5">
++              {roomTables.map((r) => roomTile(r, "R" + p.roomNums[r.room]))}
++            </div>
++          </section>
++        )}
++
+         {isTables && takeaway.length > 0 && (
+@@ -241,29 +279,3 @@ export default function PosFloor(p: PosFloorProps) {
+             <div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-2.5">
+-              {rooms.filter((r) => floorOf(r) === f).map((r) => {
+-                const bills = roomBills(r)
+-                const blocked = Number(r.room_charges_allowed ?? 1) === 0
+-                const state = bills.length ? roomBillState(bills) : "vacant"
+-                const total = bills.reduce((s, o) => s + (o.order_total || 0), 0)
+-                const oldest = bills.map((o) => o.creation).sort()[0]
+-                return (
+-                  <button key={r.room} type="button" onClick={() => tapRoom(r)}
+-                    className={cn("relative flex min-h-[4.75rem] flex-col rounded-xl border p-2.5 text-left transition",
+-                      blocked ? BLOCKED_TILE : TILE[state])}>
+-                    {bills.length > 1 && (
+-                      <span className="absolute -right-1.5 -top-1.5 flex items-center gap-0.5 rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+-                        <Users className="size-2.5" />{bills.length}
+-                      </span>
+-                    )}
+-                    <div className="flex items-baseline justify-between gap-1">
+-                      <span className="flex items-center gap-1 truncate text-base font-bold"><BedDouble className="size-3.5 shrink-0 opacity-60" />{roomNo(r)}</span>
+-                      {bills.length > 0 && <span className="shrink-0 text-[10px] font-medium opacity-60">{since(oldest)}</span>}
+-                    </div>
+-                    <span className="truncate text-xs">{r.guest_name || "-"}</span>
+-                    <span className="text-[10px] font-semibold uppercase tracking-wide opacity-70">
+-                      {blocked ? t("No room charges") : bills.length ? t(LABEL[state]) : t("In house")}
+-                    </span>
+-                    {bills.length > 0 && <span className="mt-auto text-xs font-semibold tabular-nums">{cur()}{fmtAmount(total)}</span>}
+-                  </button>
+-                )
+-              })}
++              {rooms.filter((r) => floorOf(r) === f).map((r) => roomTile(r))}
+             </div>

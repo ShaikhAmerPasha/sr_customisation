@@ -1,0 +1,31 @@
+diff --git a/frontend/src/components/BookingDialog.tsx b/frontend/src/components/BookingDialog.tsx
+index e06521b..ec4023a 100644
+--- a/frontend/src/components/BookingDialog.tsx
++++ b/frontend/src/components/BookingDialog.tsx
+@@ -1821,7 +1821,7 @@ export function BookingDialog(props: {
+                   </Field>
+                 </div>
+ 
+-                <div className={"grid grid-cols-2 items-end gap-2 " + (dayUse ? "sm:grid-cols-8" : "sm:grid-cols-7")}>
++                <div className={"grid grid-cols-2 items-end gap-2 " + (dayUse ? "sm:grid-cols-4 xl:grid-cols-8" : "sm:grid-cols-4 xl:grid-cols-7")}>
+                 <div className={dayUseOffered ? undefined : "hidden"}>
+                   <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{t("Stay type")}</span>
+                 <div
+@@ -1978,7 +1978,7 @@ export function BookingDialog(props: {
+                   </Field>
+                 </div>
+ 
+-                <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-6">
++                <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                   {!dayUse && !walkIn && (
+                     <>
+                       <Field label={t("Arrival time")}>
+@@ -2072,7 +2072,7 @@ export function BookingDialog(props: {
+                 )}
+ 
+                 {form.room_type && (
+-                  <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-6">
++                  <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                     <Field label={t("System rate / night")}>
+                       <input
+                         className={inputCls + " bg-zinc-50 text-zinc-500"}

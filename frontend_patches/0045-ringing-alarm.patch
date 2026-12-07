@@ -1,5 +1,5 @@
 diff --git a/frontend/src/AppShell.tsx b/frontend/src/AppShell.tsx
-index 6bb0396..e704f72 100644
+index 6d0003d..7a65046 100644
 --- a/frontend/src/AppShell.tsx
 +++ b/frontend/src/AppShell.tsx
 @@ -54,6 +54,7 @@ import AlertSettings from "./components/AlertSettings"

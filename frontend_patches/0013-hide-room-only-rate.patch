@@ -1,6 +1,8 @@
+diff --git a/frontend/src/screens/ReservationDetail.tsx b/frontend/src/screens/ReservationDetail.tsx
+index d6595ca..ac45dc2 100644
 --- a/frontend/src/screens/ReservationDetail.tsx
 +++ b/frontend/src/screens/ReservationDetail.tsx
-@@ -206,6 +206,13 @@
+@@ -206,6 +206,13 @@ export default function ReservationDetail({
    const [changingGuest, setChangingGuest] = useState(false)
    const { allowed } = useAuth()
    const [declineReason, setDeclineReason] = useState("")
@@ -14,7 +16,7 @@
  
    const refresh = useCallback(() => {
      reservationDetail(name)
-@@ -577,7 +584,7 @@
+@@ -577,7 +584,7 @@ export default function ReservationDetail({
                }`}
              />
              {d.eta && <Field label={translate("ETA")} value={d.eta} />}

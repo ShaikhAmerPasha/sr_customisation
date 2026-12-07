@@ -1,6 +1,8 @@
+diff --git a/frontend/src/screens/FolioView.tsx b/frontend/src/screens/FolioView.tsx
+index 3393cd7..a2b8755 100644
 --- a/frontend/src/screens/FolioView.tsx
 +++ b/frontend/src/screens/FolioView.tsx
-@@ -1294,17 +1294,18 @@
+@@ -1326,17 +1326,18 @@ export default function FolioView() {
                        { label: "SGST", rate: g.rate / 2, amount: g.sgst },
                      ],
                    }))).map((r) => (

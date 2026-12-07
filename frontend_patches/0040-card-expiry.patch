@@ -1,6 +1,107 @@
+diff --git a/frontend/src/components/BookingDialog.tsx b/frontend/src/components/BookingDialog.tsx
+index 5818705..2af2240 100644
+--- a/frontend/src/components/BookingDialog.tsx
++++ b/frontend/src/components/BookingDialog.tsx
+@@ -31,7 +31,7 @@ import DepositPanel, { type DepositState } from "./DepositPanel"
+ import CheckInDialog from "./CheckInDialog"
+ import TillCard, { useTill } from "./TillCard"
+ import { CardNetworkPicker } from "./CardNetworkPicker"
+-import { cardProblem, isCard } from "../lib/cardNetwork"
++import { cardProblem, isCard, splitCard } from "../lib/cardNetwork"
+ 
+ /** Reservation.market_segment options (same list as the doctype). */
+ const MARKET_SEGMENTS = ["Corporate", "Leisure", "Group", "MICE", "Government", "Wedding",
+@@ -1082,7 +1082,7 @@ export function BookingDialog(props: {
+         payment_mode: amount > 0 ? walk.pay_mode : undefined,
+         payment_amount: amount,
+         payment_reference: walk.pay_reference.trim() || undefined,
+-        ...(amount > 0 && isCard(walk.pay_mode) && walk.pay_network ? { payment_card_network: walk.pay_network, ...(walk.pay_last4 ? { payment_card_last4: walk.pay_last4 } : {}) } : {}),
++        ...(amount > 0 && isCard(walk.pay_mode) && walk.pay_network ? { payment_card_network: walk.pay_network, ...(splitCard(walk.pay_last4).last4 ? { payment_card_last4: splitCard(walk.pay_last4).last4 } : {}), ...(splitCard(walk.pay_last4).expiry ? { payment_card_expiry: splitCard(walk.pay_last4).expiry } : {}) } : {}),
+         idempotency_key: walkInKey,
+         ...slotArgs,
+         blacklist_override_reason: blacklistOverride,
+diff --git a/frontend/src/components/CardNetworkPicker.tsx b/frontend/src/components/CardNetworkPicker.tsx
+index b569d51..ce6c7c2 100644
+--- a/frontend/src/components/CardNetworkPicker.tsx
++++ b/frontend/src/components/CardNetworkPicker.tsx
+@@ -2,7 +2,7 @@
+     A dropdown, not a button per network: twelve buttons would push the form down. */
+ import { useT } from "../lib/i18n"
+ import { cn } from "../lib/utils"
+-import { CARD_NETWORKS } from "../lib/cardNetwork"
++import { CARD_NETWORKS, expiryProblem, joinCard, splitCard } from "../lib/cardNetwork"
+ 
+ interface Props {
+   network?: string
+@@ -19,9 +19,10 @@ const field =
+ 
+ export function CardNetworkPicker({ network, last4, onChange, size = "sm" }: Props) {
+   const { t } = useT()
++  const { last4: l4, expiry } = splitCard(last4)
+   const label = size === "sm" ? "mb-1 block text-xs text-zinc-600" : "mb-1.5 block text-sm font-medium text-zinc-600"
+   return (
+-    <div className="grid grid-cols-[minmax(0,1fr)_8rem] items-start gap-3">
++    <div className="grid grid-cols-[minmax(0,1fr)_6rem_6rem] items-start gap-3">
+       <label className="block">
+         <span className={label}>{t("Card type (from the card machine slip)")}</span>
+         <select
+@@ -45,9 +46,27 @@ export function CardNetworkPicker({ network, last4, onChange, size = "sm" }: Pro
+           aria-label={t("Last 4 digits of the card (optional)")}
+           className={cn(field, heights[size], "border-zinc-300 tabular-nums")}
+           placeholder="1234"
+-          value={last4 ?? ""}
++          value={l4}
+           autoComplete="off"
+-          onChange={(e) => onChange({ last4: e.target.value.replace(/\D/g, "").slice(0, 4) })}
++          onChange={(e) => onChange({ last4: joinCard(e.target.value.replace(/\D/g, "").slice(0, 4), expiry) })}
++        />
++      </label>
++      <label className="block">
++        <span className={label}>{t("Expiry (MM/YY)")}</span>
++        <input
++          inputMode="numeric"
++          maxLength={5}
++          aria-label={t("Card expiry, month and year")}
++          aria-required="true"
++          aria-invalid={!!expiry && !!expiryProblem(expiry)}
++          className={cn(field, heights[size], "tabular-nums", expiry && !expiryProblem(expiry) ? "border-zinc-300" : "border-amber-400")}
++          placeholder="MM/YY"
++          value={expiry}
++          autoComplete="off"
++          onChange={(e) => {
++            const d = e.target.value.replace(/\D/g, "").slice(0, 4)
++            onChange({ last4: joinCard(l4, d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d) })
++          }}
+         />
+       </label>
+     </div>
+diff --git a/frontend/src/components/CheckOutDialog.tsx b/frontend/src/components/CheckOutDialog.tsx
+index 747faf7..f072bdc 100644
+--- a/frontend/src/components/CheckOutDialog.tsx
++++ b/frontend/src/components/CheckOutDialog.tsx
+@@ -18,7 +18,7 @@ import SrOrderItems from "./SrOrderItems"
+ import SrFullBill from "./SrFullBill"
+ import FolioDiscount from "./FolioDiscount"
+ import { CardNetworkPicker } from "./CardNetworkPicker"
+-import { cardArgs, cardProblem, isCard } from "../lib/cardNetwork"
++import { cardArgs, cardProblem, isCard, splitCard } from "../lib/cardNetwork"
+ 
+ 
+ /* Guided check-out, one stay at a time:
+@@ -861,7 +861,7 @@ export default function CheckOutDialog(props: {
+         {ctx.collect.length > 0 && payLines.map((l) => (
+           <li key={l.id}>
+             {t(l.mode)} · <b>{fmt(Number(l.amount) || 0)}</b> · {t("Reference")}: {l.reference}
+-            {l.last4 ? ` · ${l.network ?? ""} ••${l.last4}` : ""}
++            {splitCard(l.last4).last4 ? ` · ${l.network ?? ""} ••${splitCard(l.last4).last4}` : ""}
+           </li>
+         ))}
+         {ctx.refunds.length > 0 && <li>{t("Refund {amount}", { amount: fmt(refundTotal) })}</li>}
+diff --git a/frontend/src/lib/cardNetwork.ts b/frontend/src/lib/cardNetwork.ts
+index 49f1bf0..2269d67 100644
 --- a/frontend/src/lib/cardNetwork.ts
 +++ b/frontend/src/lib/cardNetwork.ts
-@@ -9,18 +9,40 @@
+@@ -9,18 +9,40 @@ export type CardNetwork = (typeof CARD_NETWORKS)[number]
  /** The payment mode that means a card. UPI and the rest are not split by network. */
  export const isCard = (mode: string) => /^card$/i.test(mode.trim())
  
@@ -47,96 +148,3 @@
 +  const l = l0.trim()
 +  return { card_network: network, ...(l ? { card_last4: l } : {}), ...(expiry.trim() ? { card_expiry: expiry.trim() } : {}) }
  }
---- a/frontend/src/components/CardNetworkPicker.tsx
-+++ b/frontend/src/components/CardNetworkPicker.tsx
-@@ -2,7 +2,7 @@
-     A dropdown, not a button per network: twelve buttons would push the form down. */
- import { useT } from "../lib/i18n"
- import { cn } from "../lib/utils"
--import { CARD_NETWORKS } from "../lib/cardNetwork"
-+import { CARD_NETWORKS, expiryProblem, joinCard, splitCard } from "../lib/cardNetwork"
- 
- interface Props {
-   network?: string
-@@ -19,9 +19,10 @@
- 
- export function CardNetworkPicker({ network, last4, onChange, size = "sm" }: Props) {
-   const { t } = useT()
-+  const { last4: l4, expiry } = splitCard(last4)
-   const label = size === "sm" ? "mb-1 block text-xs text-zinc-600" : "mb-1.5 block text-sm font-medium text-zinc-600"
-   return (
--    <div className="grid grid-cols-[minmax(0,1fr)_8rem] items-start gap-3">
-+    <div className="grid grid-cols-[minmax(0,1fr)_6rem_6rem] items-start gap-3">
-       <label className="block">
-         <span className={label}>{t("Card type (from the card machine slip)")}</span>
-         <select
-@@ -45,9 +46,27 @@
-           aria-label={t("Last 4 digits of the card (optional)")}
-           className={cn(field, heights[size], "border-zinc-300 tabular-nums")}
-           placeholder="1234"
--          value={last4 ?? ""}
-+          value={l4}
-           autoComplete="off"
--          onChange={(e) => onChange({ last4: e.target.value.replace(/\D/g, "").slice(0, 4) })}
-+          onChange={(e) => onChange({ last4: joinCard(e.target.value.replace(/\D/g, "").slice(0, 4), expiry) })}
-+        />
-+      </label>
-+      <label className="block">
-+        <span className={label}>{t("Expiry (MM/YY)")}</span>
-+        <input
-+          inputMode="numeric"
-+          maxLength={5}
-+          aria-label={t("Card expiry, month and year")}
-+          aria-required="true"
-+          aria-invalid={!!expiry && !!expiryProblem(expiry)}
-+          className={cn(field, heights[size], "tabular-nums", expiry && !expiryProblem(expiry) ? "border-zinc-300" : "border-amber-400")}
-+          placeholder="MM/YY"
-+          value={expiry}
-+          autoComplete="off"
-+          onChange={(e) => {
-+            const d = e.target.value.replace(/\D/g, "").slice(0, 4)
-+            onChange({ last4: joinCard(l4, d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d) })
-+          }}
-         />
-       </label>
-     </div>
---- a/frontend/src/components/BookingDialog.tsx
-+++ b/frontend/src/components/BookingDialog.tsx
-@@ -29,7 +29,7 @@
- import CheckInDialog from "./CheckInDialog"
- import TillCard, { useTill } from "./TillCard"
- import { CardNetworkPicker } from "./CardNetworkPicker"
--import { cardProblem, isCard } from "../lib/cardNetwork"
-+import { cardProblem, isCard, splitCard } from "../lib/cardNetwork"
- 
- /** Reservation.market_segment options (same list as the doctype). */
- const MARKET_SEGMENTS = ["Corporate", "Leisure", "Group", "MICE", "Government", "Wedding",
-@@ -1068,7 +1068,7 @@
-         payment_mode: amount > 0 ? walk.pay_mode : undefined,
-         payment_amount: amount,
-         payment_reference: walk.pay_reference.trim() || undefined,
--        ...(amount > 0 && isCard(walk.pay_mode) && walk.pay_network ? { payment_card_network: walk.pay_network, ...(walk.pay_last4 ? { payment_card_last4: walk.pay_last4 } : {}) } : {}),
-+        ...(amount > 0 && isCard(walk.pay_mode) && walk.pay_network ? { payment_card_network: walk.pay_network, ...(splitCard(walk.pay_last4).last4 ? { payment_card_last4: splitCard(walk.pay_last4).last4 } : {}), ...(splitCard(walk.pay_last4).expiry ? { payment_card_expiry: splitCard(walk.pay_last4).expiry } : {}) } : {}),
-         idempotency_key: walkInKey,
-         ...slotArgs,
-         blacklist_override_reason: blacklistOverride,
---- a/frontend/src/components/CheckOutDialog.tsx
-+++ b/frontend/src/components/CheckOutDialog.tsx
-@@ -18,7 +18,7 @@
- import SrFullBill from "./SrFullBill"
- import FolioDiscount from "./FolioDiscount"
- import { CardNetworkPicker } from "./CardNetworkPicker"
--import { cardArgs, cardProblem, isCard } from "../lib/cardNetwork"
-+import { cardArgs, cardProblem, isCard, splitCard } from "../lib/cardNetwork"
- 
- 
- /* Guided check-out, one stay at a time:
-@@ -857,7 +857,7 @@
-         {ctx.collect.length > 0 && payLines.map((l) => (
-           <li key={l.id}>
-             {t(l.mode)} · <b>{fmt(Number(l.amount) || 0)}</b> · {t("Reference")}: {l.reference}
--            {l.last4 ? ` · ${l.network ?? ""} ••${l.last4}` : ""}
-+            {splitCard(l.last4).last4 ? ` · ${l.network ?? ""} ••${splitCard(l.last4).last4}` : ""}
-           </li>
-         ))}
-         {ctx.refunds.length > 0 && <li>{t("Refund {amount}", { amount: fmt(refundTotal) })}</li>}

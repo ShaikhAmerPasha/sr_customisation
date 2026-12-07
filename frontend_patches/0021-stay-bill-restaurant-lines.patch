@@ -1,6 +1,8 @@
+diff --git a/frontend/src/components/SrStayBill.tsx b/frontend/src/components/SrStayBill.tsx
+index 178dfed..0f73cbb 100644
 --- a/frontend/src/components/SrStayBill.tsx
 +++ b/frontend/src/components/SrStayBill.tsx
-@@ -8,6 +8,7 @@
+@@ -8,6 +8,7 @@ import { useT } from "../lib/i18n"
  import { Button } from "./ui/button"
  import TillCard, { type TillState } from "./TillCard"
  import ChangeCompany from "./ChangeCompany"
@@ -8,7 +10,7 @@
  import FolioDiscount from "./FolioDiscount"
  import { CardNetworkPicker } from "./CardNetworkPicker"
  import { cardArgs, cardProblem, isCard } from "../lib/cardNetwork"
-@@ -27,6 +28,8 @@
+@@ -27,6 +28,8 @@ interface Line {
    total: number
    posting_date: string
    voided: boolean
@@ -17,7 +19,7 @@
    closed_day: boolean
    can_void: boolean
  }
-@@ -225,10 +228,10 @@
+@@ -240,10 +243,10 @@ export default function SrStayBill({ reservation, stamp, onCheckOut, onChanged }
                    <tr><td className="py-1 text-zinc-400">{t("Nothing posted yet. Room nights post at the night audit.")}</td></tr>
                  )}
                  {f.lines.map((l) => (

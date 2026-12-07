@@ -1,6 +1,8 @@
+diff --git a/frontend/src/components/SrOrderItems.tsx b/frontend/src/components/SrOrderItems.tsx
+index 9bf0cef..afbbf9f 100644
 --- a/frontend/src/components/SrOrderItems.tsx
 +++ b/frontend/src/components/SrOrderItems.tsx
-@@ -12,6 +12,8 @@
+@@ -12,6 +12,8 @@ interface Items {
  /** SR: the dishes of a restaurant bill, on request. "Show items" opens them in place; "Print slip" prints the
   *  order as a restaurant bill slip (80 mm). The folio line itself stays short. */
  export default function SrOrderItems({ order, group }: { order: string; group?: string }) {
@@ -9,7 +11,7 @@
    const { t } = useT()
    const [open, setOpen] = useState(false)
    const [data, setData] = useState<Items | null>(null)
-@@ -20,14 +22,23 @@
+@@ -20,14 +22,23 @@ export default function SrOrderItems({ order, group }: { order: string; group?:
    async function toggle() {
      setOpen((o) => !o)
      if (!data && !open) {
@@ -35,7 +37,7 @@
        // a hidden frame, so no pop-up can be blocked
        const f = document.createElement("iframe")
        f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"
-@@ -50,9 +61,11 @@
+@@ -50,9 +61,11 @@ export default function SrOrderItems({ order, group }: { order: string; group?:
        <button type="button" className="text-xs font-medium text-brand-700 hover:underline" onClick={() => void toggle()}>
          {open ? t("Hide items") : t("Show items")} {open ? "▾" : "▸"}
        </button>
@@ -50,9 +52,11 @@
        {error && <span className="text-xs text-rose-700">{error}</span>}
        {open && data && (
          <span className="block w-full basis-full rounded-md bg-zinc-50 px-2 py-1.5 text-xs text-zinc-700">
+diff --git a/frontend/src/screens/FolioView.tsx b/frontend/src/screens/FolioView.tsx
+index 88d3946..f353988 100644
 --- a/frontend/src/screens/FolioView.tsx
 +++ b/frontend/src/screens/FolioView.tsx
-@@ -46,6 +46,8 @@
+@@ -51,6 +51,8 @@ interface InvoiceData {
        allowance_serial?: string | null
        /** SR: a restaurant order shown as Food / Soft drinks & beverages */
        sr_order?: string
@@ -61,7 +65,7 @@
        sr_group?: string
        /** on a void's reversal line: the line it reverses (both stay on the bill) */
        reversal_of?: string | null
-@@ -439,6 +441,8 @@
+@@ -454,6 +456,8 @@ export default function FolioView() {
    // to the raw folio rows so a cached older payload still renders
    const lines = data.lines ?? folio.charges.map((c) => ({ ...c, row: c.name, qty: 1, rate: c.amount, service_code: null }))
    const taxRows = data.tax_summary ?? []
@@ -70,7 +74,7 @@
    // a bill with no tax on any line prints no tax columns or totals
    const taxed = Number(folio.tax_total) !== 0 ||
      folio.charges.some((c) => Number(c.gst_rate) !== 0 || Number(c.gst_amount) !== 0)
-@@ -795,7 +799,8 @@
+@@ -817,7 +821,8 @@ export default function FolioView() {
        {folio.folio_type === "Group" && <SrGroupBill folio={name} />}
  
        {/* printable document */}
@@ -80,7 +84,7 @@
          <CardContent className="py-6">
            <div className="mb-4 flex items-center justify-center gap-3">
              <span
-@@ -1117,7 +1122,9 @@
+@@ -1148,7 +1153,9 @@ export default function FolioView() {
                        </th>
                        <th className="py-2 pr-3 text-right">{t("Amount {cur}", { cur: cur() })}</th>
                        {taxed && <th className="py-2 pr-3 text-right">{taxLabel()} %</th>}
@@ -91,7 +95,7 @@
                        <th className="py-2 text-right">{t("Total {cur}", { cur: cur() })}</th>
                        {editable && (
                          <th className="py-2 pl-3 print:hidden" aria-label={t("Actions")} />
-@@ -1154,9 +1161,9 @@
+@@ -1185,9 +1192,9 @@ export default function FolioView() {
                              {/* on the guest's bill an allowance reads as a discount */}
                              <span className="font-medium">{translate(c.charge_type === "Allowance" ? "Discount" : c.charge_type)}</span>
                              {c.description && (
@@ -103,7 +107,7 @@
                              {voided && (
                                <span className="ml-1 rounded bg-zinc-100 px-1 text-xs text-zinc-500">{t("Voided")}</span>
                              )}
-@@ -1173,7 +1180,9 @@
+@@ -1204,7 +1211,9 @@ export default function FolioView() {
                            </td>
                            <td className="py-2 pr-3 text-right">{inr(c.amount)}</td>
                            {taxed && <td className="py-2 pr-3 text-right">{c.gst_rate}%</td>}

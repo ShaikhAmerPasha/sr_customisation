@@ -1,117 +1,6 @@
---- a/frontend/src/screens/ReservationDetail.tsx
-+++ b/frontend/src/screens/ReservationDetail.tsx
-@@ -48,6 +48,7 @@
- import StayRates from "../components/StayRates"
- import SrBookingNotes from "../components/SrBookingNotes"
- import SrInvoices from "../components/SrInvoices"
-+import SrStayBill from "../components/SrStayBill"
- import ChangeGuestDialog from "../components/ChangeGuestDialog"
- import { useAuth } from "../lib/auth"
- import { cur, fmtAmount } from "../lib/money"
-@@ -685,6 +686,11 @@
-         </div>
-       </div>
- 
-+      {/* SR: for a guest in house: rate by night, the bill so far, and the pinned action bar */}
-+      {d.status === "Checked In" && (
-+        <SrStayBill reservation={name} stamp={`${money.total}|${money.paid}`} onCheckOut={() => setCheckingOut(true)} onChanged={refresh} />
-+      )}
-+
-       {/* agreed rate, discount approval, GST and internal remarks (sr_customisation) */}
-       <div className="grid items-start gap-2.5 md:grid-cols-2">
-       <SrBookingNotes reservation={name} />
---- a/frontend/src/screens/InHouse.tsx
-+++ b/frontend/src/screens/InHouse.tsx
-@@ -8,6 +8,8 @@
- import { Avatar } from "../components/ui/avatar"
- import CheckInDialog from "../components/CheckInDialog"
- import CheckOutDialog from "../components/CheckOutDialog"
-+import { Sheet } from "../components/ui/sheet"
-+import ReservationDetail from "./ReservationDetail"
- import type { ShellContext } from "../AppShell"
- import { cn } from "../lib/utils"
- import { shiftDate } from "../lib/stay"
-@@ -63,6 +65,8 @@
-   const [error, setError] = useState<string | null>(null)
-   const [checkingIn, setCheckingIn] = useState<string | null>(null)
-   const [checkingOut, setCheckingOut] = useState<string | null>(null)
-+  // SR: a click on a guest opens the reservation drawer (rate by night, bill, actions), not the registration card
-+  const [detail, setDetail] = useState<{ name: string; guest: string } | null>(null)
- 
-   const load = useCallback(() => {
-     getSnapshot(date === today ? undefined : date)
-@@ -221,7 +225,7 @@
-                   <tr
-                     key={row.name}
-                     className="cursor-pointer hover:bg-zinc-50"
--                    onClick={() => navigate(`/grc/${encodeURIComponent(row.name)}`)}
-+                    onClick={() => setDetail({ name: row.name, guest: row.guest_name })}
-                   >
-                     <td className="px-4 py-2.5">
-                       <div className="flex items-center gap-2.5">
-@@ -298,6 +302,11 @@
-           }}
-         />
-       )}
-+      {detail && (
-+        <Sheet wide title={translate(detail.guest)} description={detail.name} onClose={() => { setDetail(null); load() }}>
-+          <ReservationDetail row={{ name: detail.name }} reload={load} onClose={() => { setDetail(null); load() }} />
-+        </Sheet>
-+      )}
-       {checkingOut && (
-         <CheckOutDialog
-           reservation={checkingOut}
---- a/frontend/src/screens/Today.tsx
-+++ b/frontend/src/screens/Today.tsx
-@@ -14,6 +14,8 @@
-   X,
- } from "lucide-react"
- import { Link, useNavigate, useLocation, useOutletContext } from "react-router-dom"
-+import { Sheet } from "../components/ui/sheet"
-+import ReservationDetail from "./ReservationDetail"
- import {
-   call,
-   getCurrentProperty,
-@@ -469,7 +471,8 @@
-   today?: string
- }) {
-   const { t, tn } = useT()
--  const navigate = useNavigate()
-+  // SR: a click on a guest opens the reservation drawer (rate by night, bill, actions)
-+  const [detail, setDetail] = useState<{ name: string; guest: string } | null>(null)
-   if (!rows.length) {
-     return (
-       <p className="px-1 py-3 text-sm text-zinc-400">
-@@ -487,7 +490,7 @@
-           <li key={row.name}>
-             <button
-               type="button"
--              onClick={() => navigate(`/grc/${row.name}`)}
-+              onClick={() => setDetail({ name: row.name, guest: row.guest_name })}
-               className="flex w-full items-center gap-3 py-3 text-start"
-             >
-               <Avatar name={row.guest_name} />
-@@ -530,7 +533,7 @@
-             return (
-               <tr
-                 key={row.name}
--                onClick={() => navigate(`/grc/${row.name}`)}
-+                onClick={() => setDetail({ name: row.name, guest: row.guest_name })}
-                 className="cursor-pointer hover:bg-zinc-50/70"
-               >
-                 <td className="py-2.5 ps-1">
-@@ -576,6 +579,11 @@
-         </tbody>
-       </table>
-     </div>
-+    {detail && (
-+      <Sheet wide title={t(detail.guest)} description={detail.name} onClose={() => setDetail(null)}>
-+        <ReservationDetail row={{ name: detail.name }} reload={() => undefined} onClose={() => setDetail(null)} />
-+      </Sheet>
-+    )}
-     </>
-   )
- }
+diff --git a/frontend/src/components/SrStayBill.tsx b/frontend/src/components/SrStayBill.tsx
+new file mode 100644
+index 0000000..178dfed
 --- /dev/null
 +++ b/frontend/src/components/SrStayBill.tsx
 @@ -0,0 +1,418 @@
@@ -533,3 +422,123 @@
 +    </div>
 +  )
 +}
+diff --git a/frontend/src/screens/InHouse.tsx b/frontend/src/screens/InHouse.tsx
+index d85f1bf..28a8746 100644
+--- a/frontend/src/screens/InHouse.tsx
++++ b/frontend/src/screens/InHouse.tsx
+@@ -8,6 +8,8 @@ import { Button } from "../components/ui/button"
+ import { Avatar } from "../components/ui/avatar"
+ import CheckInDialog from "../components/CheckInDialog"
+ import CheckOutDialog from "../components/CheckOutDialog"
++import { Sheet } from "../components/ui/sheet"
++import ReservationDetail from "./ReservationDetail"
+ import type { ShellContext } from "../AppShell"
+ import { cn } from "../lib/utils"
+ import { shiftDate } from "../lib/stay"
+@@ -63,6 +65,8 @@ export default function InHouse() {
+   const [error, setError] = useState<string | null>(null)
+   const [checkingIn, setCheckingIn] = useState<string | null>(null)
+   const [checkingOut, setCheckingOut] = useState<string | null>(null)
++  // SR: a click on a guest opens the reservation drawer (rate by night, bill, actions), not the registration card
++  const [detail, setDetail] = useState<{ name: string; guest: string } | null>(null)
+ 
+   const load = useCallback(() => {
+     getSnapshot(date === today ? undefined : date)
+@@ -221,7 +225,7 @@ export default function InHouse() {
+                   <tr
+                     key={row.name}
+                     className="cursor-pointer hover:bg-zinc-50"
+-                    onClick={() => navigate(`/grc/${encodeURIComponent(row.name)}`)}
++                    onClick={() => setDetail({ name: row.name, guest: row.guest_name })}
+                   >
+                     <td className="px-4 py-2.5">
+                       <div className="flex items-center gap-2.5">
+@@ -298,6 +302,11 @@ export default function InHouse() {
+           }}
+         />
+       )}
++      {detail && (
++        <Sheet wide title={translate(detail.guest)} description={detail.name} onClose={() => { setDetail(null); load() }}>
++          <ReservationDetail row={{ name: detail.name }} reload={load} onClose={() => { setDetail(null); load() }} />
++        </Sheet>
++      )}
+       {checkingOut && (
+         <CheckOutDialog
+           reservation={checkingOut}
+diff --git a/frontend/src/screens/ReservationDetail.tsx b/frontend/src/screens/ReservationDetail.tsx
+index e568c8e..5a418d2 100644
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -48,6 +48,7 @@ import StayInstructions from "../components/StayInstructions"
+ import StayRates from "../components/StayRates"
+ import SrBookingNotes from "../components/SrBookingNotes"
+ import SrInvoices from "../components/SrInvoices"
++import SrStayBill from "../components/SrStayBill"
+ import ChangeGuestDialog from "../components/ChangeGuestDialog"
+ import { useAuth } from "../lib/auth"
+ import { cur, fmtAmount } from "../lib/money"
+@@ -685,6 +686,11 @@ export default function ReservationDetail({
+         </div>
+       </div>
+ 
++      {/* SR: for a guest in house: rate by night, the bill so far, and the pinned action bar */}
++      {d.status === "Checked In" && (
++        <SrStayBill reservation={name} stamp={`${money.total}|${money.paid}`} onCheckOut={() => setCheckingOut(true)} onChanged={refresh} />
++      )}
++
+       {/* agreed rate, discount approval, GST and internal remarks (sr_customisation) */}
+       <div className="grid items-start gap-2.5 md:grid-cols-2">
+       <SrBookingNotes reservation={name} />
+diff --git a/frontend/src/screens/Today.tsx b/frontend/src/screens/Today.tsx
+index 0a128ee..e451d7c 100644
+--- a/frontend/src/screens/Today.tsx
++++ b/frontend/src/screens/Today.tsx
+@@ -14,6 +14,8 @@ import {
+   X,
+ } from "lucide-react"
+ import { Link, useNavigate, useLocation, useOutletContext } from "react-router-dom"
++import { Sheet } from "../components/ui/sheet"
++import ReservationDetail from "./ReservationDetail"
+ import {
+   call,
+   getCurrentProperty,
+@@ -469,7 +471,8 @@ function InHouseTable({
+   today?: string
+ }) {
+   const { t, tn } = useT()
+-  const navigate = useNavigate()
++  // SR: a click on a guest opens the reservation drawer (rate by night, bill, actions)
++  const [detail, setDetail] = useState<{ name: string; guest: string } | null>(null)
+   if (!rows.length) {
+     return (
+       <p className="px-1 py-3 text-sm text-zinc-400">
+@@ -487,7 +490,7 @@ function InHouseTable({
+           <li key={row.name}>
+             <button
+               type="button"
+-              onClick={() => navigate(`/grc/${row.name}`)}
++              onClick={() => setDetail({ name: row.name, guest: row.guest_name })}
+               className="flex w-full items-center gap-3 py-3 text-start"
+             >
+               <Avatar name={row.guest_name} />
+@@ -530,7 +533,7 @@ function InHouseTable({
+             return (
+               <tr
+                 key={row.name}
+-                onClick={() => navigate(`/grc/${row.name}`)}
++                onClick={() => setDetail({ name: row.name, guest: row.guest_name })}
+                 className="cursor-pointer hover:bg-zinc-50/70"
+               >
+                 <td className="py-2.5 ps-1">
+@@ -576,6 +579,11 @@ function InHouseTable({
+         </tbody>
+       </table>
+     </div>
++    {detail && (
++      <Sheet wide title={t(detail.guest)} description={detail.name} onClose={() => setDetail(null)}>
++        <ReservationDetail row={{ name: detail.name }} reload={() => undefined} onClose={() => setDetail(null)} />
++      </Sheet>
++    )}
+     </>
+   )
+ }

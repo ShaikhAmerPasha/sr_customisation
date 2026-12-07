@@ -1,3 +1,5 @@
+diff --git a/frontend/src/components/CheckInGuests.tsx b/frontend/src/components/CheckInGuests.tsx
+index 65a575a..de60700 100644
 --- a/frontend/src/components/CheckInGuests.tsx
 +++ b/frontend/src/components/CheckInGuests.tsx
 @@ -6,7 +6,7 @@
@@ -9,7 +11,7 @@
  import { Camera, Check, IdCard, Loader2, ScanLine, UserRound } from "lucide-react"
  import { call } from "../lib/api"
  import { serverError } from "../lib/resource"
-@@ -66,7 +66,7 @@
+@@ -68,7 +68,7 @@ const inputCls =
  type Shot = { who: "main" } | { who: number; kind: "id" | "photo" }
  
  export default function CheckInGuests({ reservation, guest, guestName, guestPhone, onlineCheckIn, guestHasPhoto,
@@ -18,7 +20,7 @@
    reservation: string
    guest: string | null
    guestName: string
-@@ -80,6 +80,8 @@
+@@ -82,6 +82,8 @@ export default function CheckInGuests({ reservation, guest, guestName, guestPhon
    onChanged: () => void
    /** a scan of the main guest's ID fills the details form; it saves with it */
    onMainRead: (r: IdRead) => void
@@ -27,7 +29,7 @@
  }) {
    const { t } = useT()
    const loc = useLocale()
-@@ -116,7 +118,8 @@
+@@ -119,7 +121,8 @@ export default function CheckInGuests({ reservation, guest, guestName, guestPhon
    }
  
    /** Save the register; hands back the saved rows' ids in card order. */
@@ -37,7 +39,7 @@
      const named = rows.filter((d) => d.full_name.trim())
      const out = await call<{ rows: { row: string }[] }>("kamra.api.update_occupants", {
        reservation,
-@@ -171,6 +174,31 @@
+@@ -174,6 +177,31 @@ export default function CheckInGuests({ reservation, guest, guestName, guestPhon
      })
    }
  
@@ -69,6 +71,8 @@
    const total = 1 + rows.length
  
    return (
+diff --git a/frontend/src/components/SrCheckIn.tsx b/frontend/src/components/SrCheckIn.tsx
+index c52e610..31f0e31 100644
 --- a/frontend/src/components/SrCheckIn.tsx
 +++ b/frontend/src/components/SrCheckIn.tsx
 @@ -1,5 +1,5 @@
@@ -79,7 +83,7 @@
  import { amendStayPreview, call, type RepricePreview } from "../lib/api"
  import { serverError } from "../lib/resource"
  import { toFullPath } from "../lib/routing"
-@@ -11,6 +11,7 @@
+@@ -11,6 +11,7 @@ import { Badge } from "./ui/badge"
  import { Sheet } from "./ui/sheet"
  import { IdDocumentField } from "./IdDocumentField"
  import CheckInGuests from "./CheckInGuests"
@@ -87,7 +91,7 @@
  import { SignaturePad } from "./SignaturePad"
  import DepositPanel from "./DepositPanel"
  import RoomChangeDialog from "./RoomChangeDialog"
-@@ -86,6 +87,8 @@
+@@ -86,6 +87,8 @@ export default function SrCheckIn(props: {
      visa_type: "", visa_number: "", visa_expiry_date: "",
    })
    const [dirty, setDirty] = useState(false)
@@ -96,7 +100,7 @@
    const [scanned, setScanned] = useState<import("./IdScan").IdRead | null>(null)
    const [payer, setPayer] = useState("")
    const [room, setRoom] = useState("")
-@@ -96,13 +99,16 @@
+@@ -96,13 +99,16 @@ export default function SrCheckIn(props: {
    const [signing, setSigning] = useState(false)
    const [advance, setAdvance] = useState(false)
    const [early, setEarly] = useState<RepricePreview | null>(null)
@@ -114,7 +118,7 @@
          phone: f.guest.phone ?? "",
          email: f.guest.email ?? "",
          nationality: f.guest.nationality ?? "",
-@@ -153,6 +159,41 @@
+@@ -153,6 +159,41 @@ export default function SrCheckIn(props: {
      setDirty(true)
    }
  
@@ -156,7 +160,7 @@
    async function checkIn() {
      if (!flow || !r) return
      setBusy(true)
-@@ -345,12 +386,26 @@
+@@ -345,12 +386,26 @@ export default function SrCheckIn(props: {
              <div className="space-y-3 lg:col-span-3">
                <Card
                  title="Guest and ID"
@@ -188,7 +192,7 @@
                  <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
                    <Field label="Phone"><input className={inputCls} type="tel" value={details.phone} onChange={(e) => set("phone", e.target.value)} /></Field>
                    <Field label="Email"><input className={inputCls} type="email" value={details.email} onChange={(e) => set("email", e.target.value)} /></Field>
-@@ -411,6 +466,7 @@
+@@ -411,6 +466,7 @@ export default function SrCheckIn(props: {
                      occupants={flow.ids.occupants}
                      idTypes={flow.vocabulary.id_types}
                      onChanged={load}
@@ -196,6 +200,9 @@
                      onMainRead={(read) => {
                        setDetails((d) => ({
                          ...d,
+diff --git a/frontend/src/components/SrIdCamera.tsx b/frontend/src/components/SrIdCamera.tsx
+new file mode 100644
+index 0000000..62ebb6d
 --- /dev/null
 +++ b/frontend/src/components/SrIdCamera.tsx
 @@ -0,0 +1,404 @@

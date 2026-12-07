@@ -50,7 +50,7 @@ index 0000000..2e5ffee
 +  )
 +}
 diff --git a/frontend/src/screens/ReservationDetail.tsx b/frontend/src/screens/ReservationDetail.tsx
-index c0c5bd4..d16db11 100644
+index ea05962..20b95a4 100644
 --- a/frontend/src/screens/ReservationDetail.tsx
 +++ b/frontend/src/screens/ReservationDetail.tsx
 @@ -29,6 +29,7 @@ import {

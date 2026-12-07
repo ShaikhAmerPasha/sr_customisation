@@ -1,6 +1,6 @@
 diff --git a/frontend/src/components/SrDirtyRooms.tsx b/frontend/src/components/SrDirtyRooms.tsx
 new file mode 100644
-index 00000000..6782941e
+index 0000000..6782941
 --- /dev/null
 +++ b/frontend/src/components/SrDirtyRooms.tsx
 @@ -0,0 +1,120 @@
@@ -125,7 +125,7 @@ index 00000000..6782941e
 +  )
 +}
 diff --git a/frontend/src/screens/HousekeepingBoard.tsx b/frontend/src/screens/HousekeepingBoard.tsx
-index 82b9ee1a..b4ec4651 100644
+index 82b9ee1..b4ec465 100644
 --- a/frontend/src/screens/HousekeepingBoard.tsx
 +++ b/frontend/src/screens/HousekeepingBoard.tsx
 @@ -13,6 +13,7 @@ import { cn } from "../lib/utils"

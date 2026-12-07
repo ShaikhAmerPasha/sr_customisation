@@ -1,42 +1,8 @@
---- a/frontend/src/screens/FolioView.tsx
-+++ b/frontend/src/screens/FolioView.tsx
-@@ -1,5 +1,6 @@
- import { Fragment, useCallback, useEffect, useState } from "react"
- import { ArrowLeft, ArrowRightLeft, Printer, Trash2, X } from "lucide-react"
-+import SrOrderItems from "../components/SrOrderItems"
- import { Link, useNavigate, useParams } from "react-router-dom"
- import { call, getCurrentProperty, newIdempotencyKey } from "../lib/api"
- import EditableNationality from "../components/EditableNationality"
-@@ -43,6 +44,9 @@
-       charge_type: string
-       description: string
-       allowance_serial?: string | null
-+      /** SR: a restaurant order shown as Food / Soft drinks & beverages */
-+      sr_order?: string
-+      sr_group?: string
-       /** on a void's reversal line: the line it reverses (both stay on the bill) */
-       reversal_of?: string | null
-       void_reason?: string | null
-@@ -1125,7 +1129,7 @@
-                       // a voided line and its reversal stay on the bill; neither is voided or moved again
-                       const voided = !!c.reversal_of || folio.charges.some((r) => r.reversal_of === c.name)
-                       return (
--                      <Fragment key={c.name ?? i}>
-+                      <Fragment key={`${c.name ?? i}${c.sr_group ?? ""}`}>
-                         <tr className={voided ? "text-zinc-400" : undefined}>
-                           {open && (
-                             <td className="py-2 pr-2 print:hidden">
-@@ -1152,6 +1156,7 @@
-                             {c.description && (
-                               <span className="text-zinc-500"> - {c.description}</span>
-                             )}
-+                            {c.sr_order && <SrOrderItems order={c.sr_order} group={c.sr_group} />}
-                             {voided && (
-                               <span className="ml-1 rounded bg-zinc-100 px-1 text-xs text-zinc-500">{t("Voided")}</span>
-                             )}
+diff --git a/frontend/src/components/CheckOutDialog.tsx b/frontend/src/components/CheckOutDialog.tsx
+index d152367..7043021 100644
 --- a/frontend/src/components/CheckOutDialog.tsx
 +++ b/frontend/src/components/CheckOutDialog.tsx
-@@ -14,6 +14,7 @@
+@@ -14,6 +14,7 @@ import { Sheet } from "./ui/sheet"
  import { useStepFlow, type FlowStep } from "./StepFlow"
  import TillCard, { type TillState } from "./TillCard"
  import ChangeCompany from "./ChangeCompany"
@@ -44,7 +10,7 @@
  import FolioDiscount from "./FolioDiscount"
  import { CardNetworkPicker } from "./CardNetworkPicker"
  import { cardArgs, cardProblem, isCard } from "../lib/cardNetwork"
-@@ -48,6 +49,8 @@
+@@ -48,6 +49,8 @@ interface ChargeLine {
    group: string
    folio: string
    folio_type: string
@@ -53,7 +19,7 @@
    /** True when this line is not on the folio yet - check-out will post it. */
    posts_at_checkout?: boolean
  }
-@@ -1205,10 +1208,11 @@
+@@ -1209,10 +1212,11 @@ export default function CheckOutDialog(props: {
                    <Section key={g} title={(`${t(g)} · ${fmt(grp.amount)}`)}>
                      <ul className="divide-y divide-zinc-100 text-sm">
                        {grp.lines.map((line) => (
@@ -66,6 +32,9 @@
                              {line.is_alcohol ? (
                                <span className="ms-1 text-[10px] font-semibold uppercase text-rose-600">{t("Guest only")}</span>
                              ) : null}
+diff --git a/frontend/src/components/SrOrderItems.tsx b/frontend/src/components/SrOrderItems.tsx
+new file mode 100644
+index 0000000..9bf0cef
 --- /dev/null
 +++ b/frontend/src/components/SrOrderItems.tsx
 @@ -0,0 +1,69 @@
@@ -138,3 +107,43 @@
 +    </span>
 +  )
 +}
+diff --git a/frontend/src/screens/FolioView.tsx b/frontend/src/screens/FolioView.tsx
+index a2b8755..88d3946 100644
+--- a/frontend/src/screens/FolioView.tsx
++++ b/frontend/src/screens/FolioView.tsx
+@@ -1,6 +1,6 @@
+ import { Fragment, useCallback, useEffect, useState } from "react"
+-import { ArrowLeft, ArrowRightLeft, Download, Printer, Trash2, X } from "lucide-react"
+-import { invoiceFileName, printAs } from "../lib/invoiceFile"
++import { ArrowLeft, ArrowRightLeft, Printer, Trash2, X } from "lucide-react"
++import SrOrderItems from "../components/SrOrderItems"
+ import { Link, useNavigate, useParams } from "react-router-dom"
+ import { call, getCurrentProperty, newIdempotencyKey } from "../lib/api"
+ import EditableNationality from "../components/EditableNationality"
+@@ -49,6 +49,9 @@ interface InvoiceData {
+       levy_link?: string | null
+       description: string
+       allowance_serial?: string | null
++      /** SR: a restaurant order shown as Food / Soft drinks & beverages */
++      sr_order?: string
++      sr_group?: string
+       /** on a void's reversal line: the line it reverses (both stay on the bill) */
+       reversal_of?: string | null
+       void_reason?: string | null
+@@ -1157,7 +1160,7 @@ export default function FolioView() {
+                       // a voided line and its reversal stay on the bill; neither is voided or moved again
+                       const voided = !!c.reversal_of || folio.charges.some((r) => r.reversal_of === c.name)
+                       return (
+-                      <Fragment key={c.name ?? i}>
++                      <Fragment key={`${c.name ?? i}${c.sr_group ?? ""}`}>
+                         <tr className={voided ? "text-zinc-400" : undefined}>
+                           {open && (
+                             <td className="py-2 pr-2 print:hidden">
+@@ -1184,6 +1187,7 @@ export default function FolioView() {
+                             {c.description && (
+                               <span className="text-zinc-500"> - {c.description}</span>
+                             )}
++                            {c.sr_order && <SrOrderItems order={c.sr_order} group={c.sr_group} />}
+                             {voided && (
+                               <span className="ml-1 rounded bg-zinc-100 px-1 text-xs text-zinc-500">{t("Voided")}</span>
+                             )}

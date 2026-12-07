@@ -1,0 +1,152 @@
+diff --git a/frontend/src/components/BookingDialog.tsx b/frontend/src/components/BookingDialog.tsx
+index f7459d3..e06521b 100644
+--- a/frontend/src/components/BookingDialog.tsx
++++ b/frontend/src/components/BookingDialog.tsx
+@@ -590,6 +590,7 @@ export function BookingDialog(props: {
+         voucher_code: form.voucher_code || undefined,
+         over_capacity_charge: extraCharge || undefined,
+         pets: form.pets || undefined,
++        levy_exempt: form.levy_exempt ? 1 : undefined,
+         ...rateArgs,
+       })
+         .then((q) => {
+@@ -895,6 +896,7 @@ export function BookingDialog(props: {
+           rate_plan: form.rate_plan || undefined,
+           voucher_code: form.voucher_code || undefined,
+           pets: form.pets || undefined,
++          levy_exempt: form.levy_exempt ? 1 : undefined,
+           company: company || undefined,
+           waitlist: 1,
+             ...slotArgs,
+@@ -982,6 +984,7 @@ export function BookingDialog(props: {
+         rate_plan: form.rate_plan || undefined,
+         voucher_code: form.voucher_code || undefined,
+         pets: form.pets || undefined,
++        levy_exempt: form.levy_exempt ? 1 : undefined,
+         company: company || undefined,
+         travel_agent: form.travel_agent || undefined,
+         booking_type: company ? "Corporate" : undefined,
+@@ -1219,6 +1222,7 @@ export function BookingDialog(props: {
+     badPhone ||
+     badSlot ||
+     !walk.room ||
++    extraNeedsReason || // as on a new booking
+     ["Dirty", "Out of Order"].includes(walkRooms?.find((x) => x.name === walk.room)?.housekeeping_status ?? "") ||
+     rateNeedsApproval ||
+     gstBad ||
+@@ -1818,7 +1822,7 @@ export function BookingDialog(props: {
+                 </div>
+ 
+                 <div className={"grid grid-cols-2 items-end gap-2 " + (dayUse ? "sm:grid-cols-8" : "sm:grid-cols-7")}>
+-                <div>
++                <div className={dayUseOffered ? undefined : "hidden"}>
+                   <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{t("Stay type")}</span>
+                 <div
+                   role="radiogroup"
+@@ -1964,8 +1968,7 @@ export function BookingDialog(props: {
+                     />
+                   </Field>
+                   <Field label={t("Children (0–11)")}>
+-                    <input
+-                      type="number"
++                    <CountInput
+                       min={0}
+                       max={childrenCap}
+                       inputClassName={inputCls}
+@@ -2024,6 +2027,16 @@ export function BookingDialog(props: {
+                       {t("Extra guest")}
+                     </label>
+                   )}
++                  {options?.property.has_levy ? (
++                    <label className="flex items-center gap-1.5 pb-1 text-xs font-medium text-zinc-600">
++                      <input
++                        type="checkbox"
++                        checked={form.levy_exempt}
++                        onChange={(e) => setForm((f) => ({ ...f, levy_exempt: e.target.checked }))}
++                      />
++                      {t("Exempt this stay from the {levy}", { levy: options.property.room_levy_label })}
++                    </label>
++                  ) : null}
+                 </div>
+                 {selectedRt && extraBeds > 0 && extraOpen && (
+                   <div className="grid grid-cols-2 gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 sm:grid-cols-4">
+@@ -2821,6 +2834,7 @@ export function BookingDialog(props: {
+                       {t("incl. {tax}", { tax: loc.tax_label })} {cur()}
+                       {inr(quote.tax_amount + moreQuotes.reduce((t, q, i) => t + (q?.tax_amount ?? 0) * (moreRooms[i]?.count ?? 1), 0))}
+                     </span>
++                    {quote.levy_on_extras && !compOn && <span>{quote.levy_label} {cur()}{inr((quote.room_levy ?? 0) + (quote.extras_levy ?? 0))}</span>}
+                     {advanceNow > 0 && <span>{t("Advance")} {cur()}{inr(advanceNow)}</span>}
+                     {quoting && <Loader2 className="size-3 animate-spin text-zinc-400" aria-label={t("Updating quote")} />}
+                   </div>
+diff --git a/frontend/src/components/CheckInGuests.tsx b/frontend/src/components/CheckInGuests.tsx
+index a0cc562..2ad89db 100644
+--- a/frontend/src/components/CheckInGuests.tsx
++++ b/frontend/src/components/CheckInGuests.tsx
+@@ -17,6 +17,8 @@ import { Button } from "./ui/button"
+ import CameraCapture from "./CameraCapture"
+ import IdScan, { type IdRead } from "./IdScan"
+ import ChangeGuestDialog from "./ChangeGuestDialog"
++import NationalityList from "./NationalityList"
++import { normalizeNationality } from "../lib/nationalities"
+ import { idProblem } from "../lib/srIdCheck"
+ 
+ export interface GuestOccupant {
+diff --git a/frontend/src/components/CheckOutDialog.tsx b/frontend/src/components/CheckOutDialog.tsx
+index 5a8b40e..2a1be5d 100644
+--- a/frontend/src/components/CheckOutDialog.tsx
++++ b/frontend/src/components/CheckOutDialog.tsx
+@@ -1117,6 +1117,13 @@ export default function CheckOutDialog(props: {
+                       <span className="mb-1 block text-zinc-500">{t("Description")}</span>
+                       <input className={inputCls} value={lateDesc} onChange={(e) => setLateDesc(e.target.value)} />
+                     </label>
++                    {ctx.late_checkout.levy && (
++                      <label className="flex items-center gap-1.5 text-xs text-zinc-600 sm:col-span-3">
++                        <input type="checkbox" className="size-4 accent-brand-600"
++                          checked={lateLevy} onChange={(e) => setLateLevy(e.target.checked)} />
++                        {t("Add {levy}", { levy: ctx.late_checkout.levy })}
++                      </label>
++                    )}
+                     <div className="sm:col-span-3">
+                       <Button disabled={busy || !(Number(lateAmt) > 0)} onClick={() => void addLateFee()}>
+                         {t("Add late check-out fee")}
+diff --git a/frontend/src/screens/FolioView.tsx b/frontend/src/screens/FolioView.tsx
+index 4080deb..edd7be2 100644
+--- a/frontend/src/screens/FolioView.tsx
++++ b/frontend/src/screens/FolioView.tsx
+@@ -1,5 +1,6 @@
+ import { Fragment, useCallback, useEffect, useState } from "react"
+-import { ArrowLeft, ArrowRightLeft, Printer, Trash2, X } from "lucide-react"
++import { ArrowLeft, ArrowRightLeft, Download, Printer, Trash2, X } from "lucide-react"
++import { invoiceFileName, printAs } from "../lib/invoiceFile"
+ import SrOrderItems from "../components/SrOrderItems"
+ import { Link, useNavigate, useParams } from "react-router-dom"
+ import { call, getCurrentProperty, newIdempotencyKey } from "../lib/api"
+diff --git a/frontend/src/screens/POS.tsx b/frontend/src/screens/POS.tsx
+index ada7306..13df51c 100644
+--- a/frontend/src/screens/POS.tsx
++++ b/frontend/src/screens/POS.tsx
+@@ -912,7 +912,6 @@ export default function POS() {
+           })))
+         if (detail) maybePrintKot(kot, orderLabel(detail), detail.order_type,
+           detail.customer_name, detail.delivery_address, detail.nc_authorized_by)
+-        setCart([])
+         // the KOT is sent: back to the Floor (the bill stays one tap away on its tile)
+         backToFloor()
+       })
+@@ -922,7 +921,7 @@ export default function POS() {
+     }
+   }
+   async function hold() { // F5 - park the bill without firing
+-    if (selected || cart.length === 0) return
++    if (busy || selected || cart.length === 0) return
+     await act(async () => { await createBill(false); backToFloor() })
+   }
+   function openSettle() { setSettling(true); setSheetNc(false) }
+@@ -1107,6 +1106,7 @@ export default function POS() {
+     await act(async () => {
+       await selfApproval(detail?.kitchen_lines ?? 0)
+       await call("kamra.pos.cancel_order", { order: selected, ...a })
++      forgetBill(selected)
+       backToFloor()
+     })
+   }

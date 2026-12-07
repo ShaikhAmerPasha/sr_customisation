@@ -1,6 +1,8 @@
+diff --git a/frontend/src/components/CheckOutDialog.tsx b/frontend/src/components/CheckOutDialog.tsx
+index 51126c4..ad370e6 100644
 --- a/frontend/src/components/CheckOutDialog.tsx
 +++ b/frontend/src/components/CheckOutDialog.tsx
-@@ -15,6 +15,7 @@
+@@ -15,6 +15,7 @@ import { useStepFlow, type FlowStep } from "./StepFlow"
  import TillCard, { type TillState } from "./TillCard"
  import ChangeCompany from "./ChangeCompany"
  import SrOrderItems from "./SrOrderItems"
@@ -8,7 +10,7 @@
  import FolioDiscount from "./FolioDiscount"
  import { CardNetworkPicker } from "./CardNetworkPicker"
  import { cardArgs, cardProblem, isCard } from "../lib/cardNetwork"
-@@ -360,6 +361,7 @@
+@@ -363,6 +364,7 @@ export default function CheckOutDialog(props: {
    const [chargeDesc, setChargeDesc] = useState("")
    const [chargeAmt, setChargeAmt] = useState("")
    const [ticked, setTicked] = useState<Record<string, boolean>>({})
@@ -16,7 +18,7 @@
    const shown = useRef(new Set<StepKey>())
  
    const load = useCallback(async () => {
-@@ -760,6 +762,7 @@
+@@ -764,6 +766,7 @@ export default function CheckOutDialog(props: {
  
    // SR: the bill as one statement. Lines show without tax and CGST / SGST are added once, when that adds up.
    const billLines = ctx ? GROUP_ORDER.filter((g) => ctx.groups[g]).flatMap((g) => ctx.groups[g].lines) : []
@@ -24,7 +26,7 @@
    const taxTotal = billLines.reduce((s, l) => s + l.gst_amount, 0)
    const exTax = Boolean(ctx && Math.abs(billLines.reduce((s, l) => s + l.amount, 0) + taxTotal - ctx.totals.charges) < 1)
  
-@@ -1245,17 +1248,27 @@
+@@ -1249,17 +1252,27 @@ export default function CheckOutDialog(props: {
                    <span>{t("Bill")}</span><span className="normal-case tracking-normal">{ctx.folios[0]?.folio}</span>
                  </h3>
                  <ul className="divide-y divide-zinc-100 text-xs">
@@ -63,7 +65,7 @@
                      </li>
                    ))}
                    {exTax && taxTotal > EPS && (
-@@ -1268,6 +1281,15 @@
+@@ -1272,6 +1285,15 @@ export default function CheckOutDialog(props: {
                    <li className="flex justify-between px-2.5 py-1 text-zinc-500"><span>{t("Paid so far")}</span><span className="tabular-nums">{fmt(ctx.totals.paid)}</span></li>
                  </ul>
                </section>
@@ -79,6 +81,9 @@
  
            {show("review") && inHouse && ctx.folios.some((f) => f.folio_type === "Guest" && f.status === "Open") && (
              <details className="rounded-xl border border-zinc-200 p-2.5">
+diff --git a/frontend/src/components/SrFullBill.tsx b/frontend/src/components/SrFullBill.tsx
+new file mode 100644
+index 0000000..b297a3e
 --- /dev/null
 +++ b/frontend/src/components/SrFullBill.tsx
 @@ -0,0 +1,152 @@

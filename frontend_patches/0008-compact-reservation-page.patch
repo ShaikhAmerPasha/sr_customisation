@@ -1,6 +1,106 @@
+diff --git a/frontend/src/components/DepositPanel.tsx b/frontend/src/components/DepositPanel.tsx
+index 6e9c3d5..132f170 100644
+--- a/frontend/src/components/DepositPanel.tsx
++++ b/frontend/src/components/DepositPanel.tsx
+@@ -132,7 +132,7 @@ export default function DepositPanel(props: {
+   const secured = deposit.expected > 0 && deposit.due <= 0
+ 
+   return (
+-    <div className="rounded-xl border border-zinc-200 bg-white p-4">
++    <div className="rounded-xl border border-zinc-200 bg-white p-3">
+       <div className="flex flex-wrap items-baseline justify-between gap-2">
+         <h3 className="text-sm font-semibold text-zinc-800">{t("Advance")}</h3>
+         <span
+@@ -152,8 +152,8 @@ export default function DepositPanel(props: {
+               : t("Not paid")}
+         </span>
+       </div>
+-      <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
+-        <div>
++      <dl className="mt-1 grid grid-cols-3 gap-2 text-sm">
++        <div hidden={!(deposit.expected > 0)}>
+           <dt className="text-xs text-zinc-400">
+             {deposit.pct > 0 ? t("Expected ({pct}%)", { pct: deposit.pct }) : t("Expected")}
+           </dt>
+@@ -177,9 +177,6 @@ export default function DepositPanel(props: {
+           </dd>
+         </div>
+       </dl>
+-      <p className="mt-2 text-xs text-zinc-400">
+-        {t("Carried to the guest folio - at check-in it counts against the bill.")}
+-      </p>
+ 
+       {deposit.link_url && !link && (
+         <p className="mt-2 flex items-center gap-1.5 truncate text-xs text-zinc-500">
+@@ -193,7 +190,7 @@ export default function DepositPanel(props: {
+       )}
+ 
+       {deposit.can_take && !mode && (
+-        <div className="mt-3 flex flex-wrap gap-2">
++        <div className="mt-2 flex flex-wrap gap-2">
+           <Button variant="outline" onClick={() => open("record")}>
+             {t("Record payment")}
+           </Button>
+diff --git a/frontend/src/components/SrBookingNotes.tsx b/frontend/src/components/SrBookingNotes.tsx
+index 3b94746..9ac338c 100644
+--- a/frontend/src/components/SrBookingNotes.tsx
++++ b/frontend/src/components/SrBookingNotes.tsx
+@@ -22,8 +22,8 @@ interface Extras {
+ function Item(props: { label: string; value: React.ReactNode }) {
+   return (
+     <div>
+-      <dt className="text-xs text-zinc-400">{translate(props.label)}</dt>
+-      <dd className="mt-0.5 text-sm text-zinc-800">{props.value || "-"}</dd>
++      <dt className="text-[11px] leading-tight text-zinc-400">{translate(props.label)}</dt>
++      <dd className="text-sm text-zinc-800">{props.value || "-"}</dd>
+     </div>
+   )
+ }
+@@ -65,14 +65,14 @@ export default function SrBookingNotes({ reservation }: { reservation: string })
+   }
+ 
+   return (
+-    <div className="rounded-xl border border-zinc-200 bg-white p-4">
+-      <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-700">
++    <div className="rounded-xl border border-zinc-200 bg-white p-3">
++      <div className="mb-1.5 flex items-center gap-2 text-sm font-semibold text-zinc-700">
+         <span className="text-zinc-400">
+           <ReceiptText className="size-4" />
+         </span>
+         {translate("Rate and notes")}
+       </div>
+-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
++      <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+         {hasRate && (
+           <>
+             <Item
+@@ -113,18 +113,18 @@ export default function SrBookingNotes({ reservation }: { reservation: string })
+         <Item label="GST number" value={x.gst_number} />
+         <Item label="PAN number" value={x.pan_number} />
+       </dl>
+-      <label className="mt-3 block">
++      <label className="mt-2 block">
+         <span className="text-xs text-zinc-400">{translate("Internal remarks")}</span>
+         <textarea
+           value={remarks}
+-          rows={2}
++          rows={1}
+           maxLength={2000}
+           placeholder={translate("Staff only - the guest never sees this")}
+           onChange={(e) => {
+             setRemarks(e.target.value)
+             setDirty(true)
+           }}
+-          className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
++          className="mt-0.5 w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
+         />
+       </label>
+       {dirty && (
+diff --git a/frontend/src/screens/ReservationDetail.tsx b/frontend/src/screens/ReservationDetail.tsx
+index 8070a50..dea99f3 100644
 --- a/frontend/src/screens/ReservationDetail.tsx
 +++ b/frontend/src/screens/ReservationDetail.tsx
-@@ -2,7 +2,6 @@
+@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react"
  import { Link, useNavigate } from "react-router-dom"
  import { useRealtime } from "../lib/realtime"
  import {
@@ -8,7 +108,7 @@
    CalendarDays,
    CreditCard,
    Fingerprint,
-@@ -73,8 +72,8 @@
+@@ -73,8 +72,8 @@ function Card(props: {
  }) {
    useUILanguage()
    return (
@@ -19,7 +119,7 @@
          <div className="flex items-center gap-2 text-sm font-semibold text-zinc-700">
            <span className="text-zinc-400">{props.icon}</span>
            {translate(props.title)}
-@@ -90,8 +89,8 @@
+@@ -90,8 +89,8 @@ function Field(props: { label: string; value: React.ReactNode }) {
    useUILanguage()
    return (
      <div>
@@ -30,7 +130,7 @@
      </div>
    )
  }
-@@ -144,10 +143,12 @@
+@@ -144,10 +143,12 @@ function IdentityCard({ d, reload }: { d: Detail; reload: () => void }) {
          ) : undefined
        }
      >
@@ -47,7 +147,7 @@
  
        {img ? (
          <img src={img} alt={translate("Guest ID document")}
-@@ -158,10 +159,6 @@
+@@ -158,10 +159,6 @@ function IdentityCard({ d, reload }: { d: Detail; reload: () => void }) {
          <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-500">{translate("ID document discarded at checkout, per this property's retention policy.")}</p>
        ) : open ? (
          <div className="space-y-2">
@@ -58,7 +158,7 @@
            <IdDocumentField
              method="kamra.api.upload_id_document"
              params={{ reservation: d.name }}
-@@ -315,7 +312,7 @@
+@@ -315,7 +312,7 @@ export default function ReservationDetail({
    const money = d.money
  
    return (
@@ -67,7 +167,7 @@
              <LinkedRecords doctype="Reservation" name={String(row.name)} />
        {/* status + provenance */}
        <div className="flex flex-wrap items-center gap-2">
-@@ -340,6 +337,83 @@
+@@ -340,6 +337,83 @@ export default function ReservationDetail({
          {d.guest?.blacklisted === 1 && <Badge tone="rose">{translate("Blacklisted")}</Badge>}
        </div>
  
@@ -151,7 +251,7 @@
        {error && (
          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
            {translate(error)}
-@@ -347,6 +421,7 @@
+@@ -347,6 +421,7 @@ export default function ReservationDetail({
        )}
  
        {/* money - the question everyone asks first */}
@@ -159,7 +259,7 @@
        <Card
          icon={<CreditCard className="size-4" />}
          title={translate("Billing")}
-@@ -360,24 +435,24 @@
+@@ -360,24 +435,24 @@ export default function ReservationDetail({
            ) : undefined
          }
        >
@@ -191,7 +291,7 @@
                  (money.due > 0 ? "text-rose-600" : "text-zinc-400")
                }
              >
-@@ -388,17 +463,6 @@
+@@ -388,17 +463,6 @@ export default function ReservationDetail({
          {Number(money.refund_due ?? 0) > 0 && (
            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{translate("Refund due: ")}<span className="font-semibold">{inr(money.refund_due ?? 0)}</span>{" "}{translate("- the advance taken at booking, with no folio or fee against it.")}</div>
          )}
@@ -209,7 +309,7 @@
        </Card>
  
        {d.deposit && (d.deposit.can_take || d.deposit.paid > 0) && (
-@@ -409,6 +473,7 @@
+@@ -409,6 +473,7 @@ export default function ReservationDetail({
            onChanged={() => refresh()}
          />
        )}
@@ -217,7 +317,7 @@
  
        {!SR_ADVANCE_ONLY && d.security_deposit && (
          <SecurityDepositPanel
-@@ -422,12 +487,26 @@
+@@ -422,12 +487,26 @@ export default function ReservationDetail({
          />
        )}
  
@@ -248,7 +348,7 @@
                <input
                  type="date"
                  value={ci}
-@@ -440,17 +519,17 @@
+@@ -440,17 +519,17 @@ export default function ReservationDetail({
                  }
                  disabled={!d.actions.can_amend}
                  onChange={(e) => setCi(e.target.value)}
@@ -269,7 +369,7 @@
                />
              </label>
            </div>
-@@ -474,7 +553,7 @@
+@@ -474,7 +553,7 @@ export default function ReservationDetail({
              </Button>
            )}
            {d.status === "Confirmed" && (
@@ -278,7 +378,7 @@
                <input
                  type="checkbox"
                  className="mt-0.5"
-@@ -482,11 +561,14 @@
+@@ -482,11 +561,14 @@ export default function ReservationDetail({
                  disabled={busy}
                  onChange={(e) => act(() => setLateArrival(name, e.target.checked))}
                />
@@ -295,7 +395,7 @@
              <Field label={translate("Nights")} value={d.nights} />
              <Field
                label={translate("Guests")}
-@@ -511,6 +593,9 @@
+@@ -511,6 +593,9 @@ export default function ReservationDetail({
                <Field label={translate("Pre-check-in")} value={d.precheckin_status} />
              )}
            </dl>
@@ -305,7 +405,7 @@
            <StayRates reservation={name} onSaved={() => { refresh(); reload() }} />
            {d.booked_check_out_date && (
              <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-@@ -536,34 +621,7 @@
+@@ -536,34 +621,7 @@ export default function ReservationDetail({
            )}
          </Card>
  
@@ -341,7 +441,7 @@
  
          {/* guest - connected to the journey */}
          <Card
-@@ -591,7 +649,7 @@
+@@ -591,7 +649,7 @@ export default function ReservationDetail({
            }
          >
            {d.guest ? (
@@ -350,7 +450,7 @@
                <Field label={translate("Name")} value={d.guest.full_name} />
                <Field label={translate("Phone")} value={d.guest.phone} />
                {d.guest.email && <Field label={translate("Email")} value={d.guest.email} />}
-@@ -605,42 +663,23 @@
+@@ -605,42 +663,23 @@ export default function ReservationDetail({
                      : "First stay"
                  }
                />
@@ -400,7 +500,7 @@
  
        {/* special requests - editable */}
        <Card icon={<FileText className="size-4" />} title={translate("Special requests")}>
-@@ -651,7 +690,7 @@
+@@ -651,7 +690,7 @@ export default function ReservationDetail({
              setReqDirty(true)
            }}
            placeholder={translate("Late check-in, high floor, allergies…")}
@@ -409,7 +509,7 @@
            rows={2}
          />
          {reqDirty && (
-@@ -675,6 +714,8 @@
+@@ -675,6 +714,8 @@ export default function ReservationDetail({
          reservation={name}
          canAdd={!["Cancelled", "Checked Out", "No Show"].includes(d.status)}
        />
@@ -418,7 +518,7 @@
  
        {/* cancellation record, if any */}
        {d.cancellation && (
-@@ -721,83 +762,6 @@
+@@ -721,83 +762,6 @@ export default function ReservationDetail({
          </div>
        )}
  
@@ -502,97 +602,3 @@
        {/* cancel flow (self-guards to Confirmed) */}
        {d.actions.can_cancel && (
          <CancelPanel
---- a/frontend/src/components/DepositPanel.tsx
-+++ b/frontend/src/components/DepositPanel.tsx
-@@ -132,7 +132,7 @@
-   const secured = deposit.expected > 0 && deposit.due <= 0
- 
-   return (
--    <div className="rounded-xl border border-zinc-200 bg-white p-4">
-+    <div className="rounded-xl border border-zinc-200 bg-white p-3">
-       <div className="flex flex-wrap items-baseline justify-between gap-2">
-         <h3 className="text-sm font-semibold text-zinc-800">{t("Advance")}</h3>
-         <span
-@@ -152,8 +152,8 @@
-               : t("Not paid")}
-         </span>
-       </div>
--      <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
--        <div>
-+      <dl className="mt-1 grid grid-cols-3 gap-2 text-sm">
-+        <div hidden={!(deposit.expected > 0)}>
-           <dt className="text-xs text-zinc-400">
-             {deposit.pct > 0 ? t("Expected ({pct}%)", { pct: deposit.pct }) : t("Expected")}
-           </dt>
-@@ -177,9 +177,6 @@
-           </dd>
-         </div>
-       </dl>
--      <p className="mt-2 text-xs text-zinc-400">
--        {t("Carried to the guest folio - at check-in it counts against the bill.")}
--      </p>
- 
-       {deposit.link_url && !link && (
-         <p className="mt-2 flex items-center gap-1.5 truncate text-xs text-zinc-500">
-@@ -193,7 +190,7 @@
-       )}
- 
-       {deposit.can_take && !mode && (
--        <div className="mt-3 flex flex-wrap gap-2">
-+        <div className="mt-2 flex flex-wrap gap-2">
-           <Button variant="outline" onClick={() => open("record")}>
-             {t("Record payment")}
-           </Button>
---- a/frontend/src/components/SrBookingNotes.tsx
-+++ b/frontend/src/components/SrBookingNotes.tsx
-@@ -22,8 +22,8 @@
- function Item(props: { label: string; value: React.ReactNode }) {
-   return (
-     <div>
--      <dt className="text-xs text-zinc-400">{translate(props.label)}</dt>
--      <dd className="mt-0.5 text-sm text-zinc-800">{props.value || "-"}</dd>
-+      <dt className="text-[11px] leading-tight text-zinc-400">{translate(props.label)}</dt>
-+      <dd className="text-sm text-zinc-800">{props.value || "-"}</dd>
-     </div>
-   )
- }
-@@ -65,14 +65,14 @@
-   }
- 
-   return (
--    <div className="rounded-xl border border-zinc-200 bg-white p-4">
--      <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-700">
-+    <div className="rounded-xl border border-zinc-200 bg-white p-3">
-+      <div className="mb-1.5 flex items-center gap-2 text-sm font-semibold text-zinc-700">
-         <span className="text-zinc-400">
-           <ReceiptText className="size-4" />
-         </span>
-         {translate("Rate and notes")}
-       </div>
--      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-+      <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-         {hasRate && (
-           <>
-             <Item
-@@ -113,18 +113,18 @@
-         <Item label="GST number" value={x.gst_number} />
-         <Item label="PAN number" value={x.pan_number} />
-       </dl>
--      <label className="mt-3 block">
-+      <label className="mt-2 block">
-         <span className="text-xs text-zinc-400">{translate("Internal remarks")}</span>
-         <textarea
-           value={remarks}
--          rows={2}
-+          rows={1}
-           maxLength={2000}
-           placeholder={translate("Staff only - the guest never sees this")}
-           onChange={(e) => {
-             setRemarks(e.target.value)
-             setDirty(true)
-           }}
--          className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
-+          className="mt-0.5 w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600"
-         />
-       </label>
-       {dirty && (

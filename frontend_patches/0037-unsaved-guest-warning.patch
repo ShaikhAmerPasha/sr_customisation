@@ -1,6 +1,43 @@
+diff --git a/frontend/src/components/CheckInGuests.tsx b/frontend/src/components/CheckInGuests.tsx
+index f0450e7..007c0bf 100644
+--- a/frontend/src/components/CheckInGuests.tsx
++++ b/frontend/src/components/CheckInGuests.tsx
+@@ -67,7 +67,7 @@ const inputCls =
+ type Shot = { who: "main" } | { who: number; kind: "id" | "photo" }
+ 
+ export default function CheckInGuests({ reservation, guest, guestName, guestPhone, onlineCheckIn, guestHasPhoto,
+-  adults, children, occupants, idTypes, onChanged, onMainRead: fillMain, feed }: {
++  adults, children, occupants, idTypes, onChanged, onMainRead: fillMain, feed, onUnsaved }: {
+   reservation: string
+   guest: string | null
+   guestName: string
+@@ -83,6 +83,8 @@ export default function CheckInGuests({ reservation, guest, guestName, guestPhon
+   onMainRead: (r: IdRead) => void
+   /** SR: a card the ID camera read, for the desk-confirmed guest `row` (0 = Guest 2) */
+   feed?: { seq: number; row: number; read: IdRead; image: string } | null
++  /** SR: who has details typed but not saved (empty when everything is saved) */
++  onUnsaved?: (who: string[]) => void
+ }) {
+   const { t } = useT()
+   const loc = useLocale()
+@@ -90,6 +92,12 @@ export default function CheckInGuests({ reservation, guest, guestName, guestPhon
+   const [rows, setRows] = useState<Draft[]>(() =>
+     Array.from({ length: others }, (_, i) => draft(occupants[i])))
+   const [dirty, setDirty] = useState(false)
++  useEffect(() => {
++    onUnsaved?.(dirty
++      ? rows.map((r, i) => (r.full_name.trim() || r.id_number.trim()) ? (r.full_name.trim() || t("Guest {n}", { n: i + 2 })) : "").filter(Boolean)
++      : [])
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [dirty, rows])
+   const [busy, setBusy] = useState(false)
+   const [err, setErr] = useState<string | null>(null)
+   const [scanning, setScanning] = useState<"main" | number | null>(null)
+diff --git a/frontend/src/components/SrCheckIn.tsx b/frontend/src/components/SrCheckIn.tsx
+index b1584cc..d987e18 100644
 --- a/frontend/src/components/SrCheckIn.tsx
 +++ b/frontend/src/components/SrCheckIn.tsx
-@@ -84,6 +84,8 @@
+@@ -84,6 +84,8 @@ export default function SrCheckIn(props: {
    const [extras, setExtras] = useState<Extras | null>(null)
    const [busy, setBusy] = useState(false)
    const [error, setError] = useState<string | null>(null)
@@ -9,7 +46,7 @@
    const [finished, setFinished] = useState<{ room: string | null } | null>(null)
    const [details, setDetails] = useState({
      phone: "", email: "", nationality: "", id_type: "", id_number: "",
-@@ -323,10 +325,17 @@
+@@ -323,10 +325,17 @@ export default function SrCheckIn(props: {
          <div className="flex flex-wrap items-center gap-2">
            <Button variant="outline" disabled={busy} onClick={props.onClose}>{t("Close")}</Button>
            {error && <p className="min-w-0 flex-1 text-sm text-rose-700" role="alert">{error}</p>}
@@ -28,7 +65,7 @@
            >
              {busy
                ? t("Saving…")
-@@ -478,6 +487,7 @@
+@@ -478,6 +487,7 @@ export default function SrCheckIn(props: {
                      guestPhone={flow.guest.phone}
                      onlineCheckIn={["Submitted", "Verified"].includes(flow.ids.precheckin_status)}
                      guestHasPhoto={flow.guest.has_photo}
@@ -36,36 +73,3 @@
                      adults={r.adults}
                      children={r.children}
                      occupants={flow.ids.occupants}
---- a/frontend/src/components/CheckInGuests.tsx
-+++ b/frontend/src/components/CheckInGuests.tsx
-@@ -67,7 +67,7 @@
- type Shot = { who: "main" } | { who: number; kind: "id" | "photo" }
- 
- export default function CheckInGuests({ reservation, guest, guestName, guestPhone, onlineCheckIn, guestHasPhoto,
--  adults, children, occupants, idTypes, onChanged, onMainRead: fillMain, feed }: {
-+  adults, children, occupants, idTypes, onChanged, onMainRead: fillMain, feed, onUnsaved }: {
-   reservation: string
-   guest: string | null
-   guestName: string
-@@ -83,6 +83,8 @@
-   onMainRead: (r: IdRead) => void
-   /** SR: a card the ID camera read, for the desk-confirmed guest `row` (0 = Guest 2) */
-   feed?: { seq: number; row: number; read: IdRead; image: string } | null
-+  /** SR: who has details typed but not saved (empty when everything is saved) */
-+  onUnsaved?: (who: string[]) => void
- }) {
-   const { t } = useT()
-   const loc = useLocale()
-@@ -90,6 +92,12 @@
-   const [rows, setRows] = useState<Draft[]>(() =>
-     Array.from({ length: others }, (_, i) => draft(occupants[i])))
-   const [dirty, setDirty] = useState(false)
-+  useEffect(() => {
-+    onUnsaved?.(dirty
-+      ? rows.map((r, i) => (r.full_name.trim() || r.id_number.trim()) ? (r.full_name.trim() || t("Guest {n}", { n: i + 2 })) : "").filter(Boolean)
-+      : [])
-+    // eslint-disable-next-line react-hooks/exhaustive-deps
-+  }, [dirty, rows])
-   const [busy, setBusy] = useState(false)
-   const [err, setErr] = useState<string | null>(null)
-   const [scanning, setScanning] = useState<"main" | number | null>(null)

@@ -1,81 +1,8 @@
---- a/frontend/src/components/SrCheckIn.tsx
-+++ b/frontend/src/components/SrCheckIn.tsx
-@@ -75,6 +75,8 @@
-   reservation: string
-   onDone: () => void
-   onClose: () => void
-+  /** save the guest's details, ID, who pays and signature without checking in (the group check-in screen) */
-+  saveOnly?: boolean
- }) {
-   const { t, tn } = useT()
-   const [flow, setFlow] = useState<Flow | null>(null)
-@@ -154,7 +156,8 @@
-   const assigned = flow?.room.room ?? null
-   const chosenRoom = room || assigned || ""
-   const inHouse = r?.status === "Checked In"
--  const roomMissing = !inHouse && !!flow && !chosenRoom && !flow.room.entire_place
-+  const detailsOnly = inHouse || !!props.saveOnly
-+  const roomMissing = !detailsOnly && !!flow && !chosenRoom && !flow.room.entire_place
-   const set = (k: keyof typeof details, v: string) => {
-     setDetails((d) => ({ ...d, [k]: v }))
-     setDirty(true)
-@@ -219,7 +222,7 @@
-         }))
-       }
-       const roomStep = flow.steps.find((s) => s.step_key === "assign_room")
--      if (!inHouse && !flow.room.entire_place && (room || roomStep?.state !== "done")) {
-+      if (!inHouse && !flow.room.entire_place && (room || (roomStep?.state !== "done" && !props.saveOnly))) {
-         await call("kamra.checkin.assign_checkin_room", args({ room: room || undefined }))
-       }
-       // always recorded, so "who pays" does not stay on the list of things left to do
-@@ -238,7 +241,7 @@
-         }
-       }
-       // a guest already in house only finishes the details; nothing to check in
--      const out = inHouse
-+      const out = detailsOnly
-         ? { room: flow.room.room_number }
-         : await call<{ room: string | null }>(
-             "kamra.api.check_in",
-@@ -255,7 +258,7 @@
-     }
-   }
- 
--  const title = r ? (inHouse ? t("Finish check-in: {name}", { name: r.guest_name }) : t("Check in {name}", { name: r.guest_name })) : t("Check in")
-+  const title = r ? (inHouse ? t("Finish check-in: {name}", { name: r.guest_name }) : props.saveOnly ? t("Guest and ID: {name}", { name: r.guest_name }) : t("Check in {name}", { name: r.guest_name })) : t("Check in")
-   const description = r
-     ? `${r.name} · ${flow?.room.room_type_name ?? ""} · ${r.check_in_date} → ${r.check_out_date} · ${tn(r.adults, "{n} adult", "{n} adults")}${r.children ? ` + ${r.children}` : ""}`
-     : undefined
-@@ -284,7 +287,7 @@
-         <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900">
-           <CircleCheck className="mt-0.5 size-6 shrink-0 text-emerald-600" aria-hidden />
-           <p className="text-lg font-semibold">
--            {inHouse ? t("Details saved for {name}", { name: flow.reservation.guest_name }) : finished.room
-+            {detailsOnly ? t("Details saved for {name}", { name: flow.reservation.guest_name }) : finished.room
-               ? t("{name} is checked in to room {room}", { name: flow.reservation.guest_name, room: finished.room })
-               : t("{name} is checked in", { name: flow.reservation.guest_name })}
-           </p>
-@@ -325,7 +328,7 @@
-           >
-             {busy
-               ? t("Saving…")
--              : inHouse
-+              : detailsOnly
-                 ? t("Save details")
-                 : earlyTo
-                 ? t("Move arrival and check in")
-@@ -375,7 +378,7 @@
-             )}
-           </div>
- 
--          {inHouse && flow.pending_backfill.length > 0 && (
-+          {detailsOnly && flow.pending_backfill.length > 0 && (
-             <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-               <b>{t("Still to do")}: </b>{flow.pending_backfill.map((p) => t(p.title)).join(" · ")}
-             </p>
+diff --git a/frontend/src/components/GroupControl.tsx b/frontend/src/components/GroupControl.tsx
+index 9fd3064..173ec27 100644
 --- a/frontend/src/components/GroupControl.tsx
 +++ b/frontend/src/components/GroupControl.tsx
-@@ -12,6 +12,7 @@
+@@ -12,6 +12,7 @@ import { cur, useLocale, fmtAmount } from "../lib/money"
  import { t as translate, useUILanguage } from "../lib/i18n"
  import { useCashierAuth } from "../lib/cashierAuth"
  import CheckInDialog from "./CheckInDialog"
@@ -83,7 +10,7 @@
  import SrGroupBill from "./SrGroupBill"
  import CheckOutDialog from "./CheckOutDialog"
  import { CardNetworkPicker } from "./CardNetworkPicker"
-@@ -189,7 +190,7 @@
+@@ -189,7 +190,7 @@ export default function GroupControl({
    const [checkingIn, setCheckingIn] = useState<string | null>(null)
    const [checkingOut, setCheckingOut] = useState<string | null>(null)
    // rooms checked in by the group button that still have steps to finish
@@ -92,7 +19,7 @@
    const loc = useLocale()
    const { ensureUnlocked, status: pinStatus } = useCashierAuth()
    const [names, setNames] = useState<Record<string, { guest_name: string; phone: string }>>({})
-@@ -199,6 +200,7 @@
+@@ -199,6 +200,7 @@ export default function GroupControl({
    const [datesOpen, setDatesOpen] = useState(false)
    const [newDates, setNewDates] = useState({ check_in_date: "", check_out_date: "" })
    const [notice, setNotice] = useState<string | null>(null)
@@ -100,7 +27,7 @@
    const namesDirty = useRef(false)
    // group rates: typed with or without tax, against each room type's system rate
    const [rateMode, setRateMode] = useState<"Included" | "Excluded">("Excluded")
-@@ -388,16 +390,8 @@
+@@ -388,16 +390,8 @@ export default function GroupControl({
        setNotice(summarize(out.results, doneLabel))
      })
    }
@@ -119,7 +46,7 @@
    const giveRooms = () =>
      groupAction(
        "kamra.api.group_assign_rooms", { group_booking: name },
-@@ -551,6 +545,10 @@
+@@ -551,6 +545,10 @@ export default function GroupControl({
  
    return (
      <div className="space-y-4">
@@ -130,74 +57,86 @@
        {/* header */}
        <div className="flex flex-wrap items-start gap-3">
          <div className="min-w-0 flex-1">
---- a/frontend/src/screens/ReservationDetail.tsx
-+++ b/frontend/src/screens/ReservationDetail.tsx
-@@ -34,6 +34,7 @@
- import CancelPanel from "../components/CancelPanel"
- import NoShowDialog from "../components/NoShowDialog"
- import ReinstatePanel from "../components/ReinstatePanel"
-+import SrGroupCheckIn from "../components/SrGroupCheckIn"
- import ReverseCheckInPanel from "../components/ReverseCheckInPanel"
- import LinkedRecords from "../components/LinkedRecords"
- import DepositPanel from "../components/DepositPanel"
-@@ -208,6 +209,7 @@
-   const [changingGuest, setChangingGuest] = useState(false)
-   const { allowed } = useAuth()
-   const [declineReason, setDeclineReason] = useState("")
-+  const [groupCi, setGroupCi] = useState(false)
-   // SR: with an agreed rate the stay is priced by that rate, so the room-only night rate is not shown
-   const [srAgreed, setSrAgreed] = useState(false)
-   useEffect(() => {
-@@ -273,28 +275,7 @@
-   const [checkingOut, setCheckingOut] = useState(false)
-   const [checkingIn, setCheckingIn] = useState(false)
-   const [markingNoShow, setMarkingNoShow] = useState(false)
--  const [groupNotice, setGroupNotice] = useState<string | null>(null)
--
--  function checkInGroup(group: NonNullable<Detail["group"]>) {
--    if (!confirm(translate("Check in all {v0} waiting rooms of {v1}? Rooms with no room number get a free room of their type.", {
--      v0: String(group.to_check_in), v1: group.group_name,
--    }))) return
--    act(async () => {
--      const out = await call<{ results: { checked_in?: number; skipped?: string; error?: string }[] }>(
--        "kamra.api.group_check_in", { group_booking: group.name })
--      const done = out.results.filter((r) => r.checked_in).length
--      const failed = out.results.filter((r) => r.skipped || r.error)
--      setGroupNotice([
--        translate("{v0} checked in", { v0: String(done) }),
--        failed.length
--          ? translate("{v0} skipped: {v1}", {
--              v0: String(failed.length),
--              v1: [...new Set(failed.map((r) => translate(r.skipped ?? r.error ?? "")))].join("; "),
--            })
--          : "",
--      ].filter(Boolean).join(", "))
--    })
--  }
-+  const [groupNotice] = useState<string | null>(null)
+diff --git a/frontend/src/components/SrCheckIn.tsx b/frontend/src/components/SrCheckIn.tsx
+index 8d8a210..2992d19 100644
+--- a/frontend/src/components/SrCheckIn.tsx
++++ b/frontend/src/components/SrCheckIn.tsx
+@@ -75,6 +75,8 @@ export default function SrCheckIn(props: {
+   reservation: string
+   onDone: () => void
+   onClose: () => void
++  /** save the guest's details, ID, who pays and signature without checking in (the group check-in screen) */
++  saveOnly?: boolean
+ }) {
+   const { t, tn } = useT()
+   const [flow, setFlow] = useState<Flow | null>(null)
+@@ -154,7 +156,8 @@ export default function SrCheckIn(props: {
+   const assigned = flow?.room.room ?? null
+   const chosenRoom = room || assigned || ""
+   const inHouse = r?.status === "Checked In"
+-  const roomMissing = !inHouse && !!flow && !chosenRoom && !flow.room.entire_place
++  const detailsOnly = inHouse || !!props.saveOnly
++  const roomMissing = !detailsOnly && !!flow && !chosenRoom && !flow.room.entire_place
+   const set = (k: keyof typeof details, v: string) => {
+     setDetails((d) => ({ ...d, [k]: v }))
+     setDirty(true)
+@@ -219,7 +222,7 @@ export default function SrCheckIn(props: {
+         }))
+       }
+       const roomStep = flow.steps.find((s) => s.step_key === "assign_room")
+-      if (!inHouse && !flow.room.entire_place && (room || roomStep?.state !== "done")) {
++      if (!inHouse && !flow.room.entire_place && (room || (roomStep?.state !== "done" && !props.saveOnly))) {
+         await call("kamra.checkin.assign_checkin_room", args({ room: room || undefined }))
+       }
+       // always recorded, so "who pays" does not stay on the list of things left to do
+@@ -238,7 +241,7 @@ export default function SrCheckIn(props: {
+         }
+       }
+       // a guest already in house only finishes the details; nothing to check in
+-      const out = inHouse
++      const out = detailsOnly
+         ? { room: flow.room.room_number }
+         : await call<{ room: string | null }>(
+             "kamra.api.check_in",
+@@ -255,7 +258,7 @@ export default function SrCheckIn(props: {
+     }
+   }
  
-   async function act(fn: () => Promise<unknown>) {
-     setBusy(true)
-@@ -372,7 +353,7 @@
-             <LogIn className="size-4" />{translate(" Check in")}</Button>
-         )}
-         {d.group && d.group.to_check_in > 1 && (
--          <Button variant="outline" disabled={busy} onClick={() => checkInGroup(d.group!)}>
-+          <Button variant="outline" disabled={busy} onClick={() => setGroupCi(true)}>
-             <LogIn className="size-4" />
-             {translate("Check in whole group ({v0})", { v0: String(d.group.to_check_in) })}
-           </Button>
-@@ -787,6 +768,10 @@
-           }}
-         />
-       )}
-+      {groupCi && d.group && (
-+        <SrGroupCheckIn group={d.group.name} groupName={d.group.group_name}
-+          onClose={() => { setGroupCi(false); refresh(); reload() }} onDone={() => { refresh() }} />
-+      )}
-       {markingNoShow && (
-         <NoShowDialog
-           reservation={name}
+-  const title = r ? (inHouse ? t("Finish check-in: {name}", { name: r.guest_name }) : t("Check in {name}", { name: r.guest_name })) : t("Check in")
++  const title = r ? (inHouse ? t("Finish check-in: {name}", { name: r.guest_name }) : props.saveOnly ? t("Guest and ID: {name}", { name: r.guest_name }) : t("Check in {name}", { name: r.guest_name })) : t("Check in")
+   const description = r
+     ? `${r.name} · ${flow?.room.room_type_name ?? ""} · ${r.check_in_date} → ${r.check_out_date} · ${tn(r.adults, "{n} adult", "{n} adults")}${r.children ? ` + ${r.children}` : ""}`
+     : undefined
+@@ -284,7 +287,7 @@ export default function SrCheckIn(props: {
+         <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900">
+           <CircleCheck className="mt-0.5 size-6 shrink-0 text-emerald-600" aria-hidden />
+           <p className="text-lg font-semibold">
+-            {inHouse ? t("Details saved for {name}", { name: flow.reservation.guest_name }) : finished.room
++            {detailsOnly ? t("Details saved for {name}", { name: flow.reservation.guest_name }) : finished.room
+               ? t("{name} is checked in to room {room}", { name: flow.reservation.guest_name, room: finished.room })
+               : t("{name} is checked in", { name: flow.reservation.guest_name })}
+           </p>
+@@ -325,7 +328,7 @@ export default function SrCheckIn(props: {
+           >
+             {busy
+               ? t("Saving…")
+-              : inHouse
++              : detailsOnly
+                 ? t("Save details")
+                 : earlyTo
+                 ? t("Move arrival and check in")
+@@ -375,7 +378,7 @@ export default function SrCheckIn(props: {
+             )}
+           </div>
+ 
+-          {inHouse && flow.pending_backfill.length > 0 && (
++          {detailsOnly && flow.pending_backfill.length > 0 && (
+             <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+               <b>{t("Still to do")}: </b>{flow.pending_backfill.map((p) => t(p.title)).join(" · ")}
+             </p>
+diff --git a/frontend/src/components/SrGroupCheckIn.tsx b/frontend/src/components/SrGroupCheckIn.tsx
+new file mode 100644
+index 0000000..c9b8c48
 --- /dev/null
 +++ b/frontend/src/components/SrGroupCheckIn.tsx
 @@ -0,0 +1,161 @@
@@ -362,3 +301,73 @@
 +    </>
 +  )
 +}
+diff --git a/frontend/src/screens/ReservationDetail.tsx b/frontend/src/screens/ReservationDetail.tsx
+index 5a418d2..ea05962 100644
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -34,6 +34,7 @@ import { Button } from "../components/ui/button"
+ import CancelPanel from "../components/CancelPanel"
+ import NoShowDialog from "../components/NoShowDialog"
+ import ReinstatePanel from "../components/ReinstatePanel"
++import SrGroupCheckIn from "../components/SrGroupCheckIn"
+ import ReverseCheckInPanel from "../components/ReverseCheckInPanel"
+ import LinkedRecords from "../components/LinkedRecords"
+ import DepositPanel from "../components/DepositPanel"
+@@ -208,6 +209,7 @@ export default function ReservationDetail({
+   const [changingGuest, setChangingGuest] = useState(false)
+   const { allowed } = useAuth()
+   const [declineReason, setDeclineReason] = useState("")
++  const [groupCi, setGroupCi] = useState(false)
+   // SR: with an agreed rate the stay is priced by that rate, so the room-only night rate is not shown
+   const [srAgreed, setSrAgreed] = useState(false)
+   useEffect(() => {
+@@ -273,28 +275,7 @@ export default function ReservationDetail({
+   const [checkingOut, setCheckingOut] = useState(false)
+   const [checkingIn, setCheckingIn] = useState(false)
+   const [markingNoShow, setMarkingNoShow] = useState(false)
+-  const [groupNotice, setGroupNotice] = useState<string | null>(null)
+-
+-  function checkInGroup(group: NonNullable<Detail["group"]>) {
+-    if (!confirm(translate("Check in all {v0} waiting rooms of {v1}? Rooms with no room number get a free room of their type.", {
+-      v0: String(group.to_check_in), v1: group.group_name,
+-    }))) return
+-    act(async () => {
+-      const out = await call<{ results: { checked_in?: number; skipped?: string; error?: string }[] }>(
+-        "kamra.api.group_check_in", { group_booking: group.name })
+-      const done = out.results.filter((r) => r.checked_in).length
+-      const failed = out.results.filter((r) => r.skipped || r.error)
+-      setGroupNotice([
+-        translate("{v0} checked in", { v0: String(done) }),
+-        failed.length
+-          ? translate("{v0} skipped: {v1}", {
+-              v0: String(failed.length),
+-              v1: [...new Set(failed.map((r) => translate(r.skipped ?? r.error ?? "")))].join("; "),
+-            })
+-          : "",
+-      ].filter(Boolean).join(", "))
+-    })
+-  }
++  const [groupNotice] = useState<string | null>(null)
+ 
+   async function act(fn: () => Promise<unknown>) {
+     setBusy(true)
+@@ -372,7 +353,7 @@ export default function ReservationDetail({
+             <LogIn className="size-4" />{translate(" Check in")}</Button>
+         )}
+         {d.group && d.group.to_check_in > 1 && (
+-          <Button variant="outline" disabled={busy} onClick={() => checkInGroup(d.group!)}>
++          <Button variant="outline" disabled={busy} onClick={() => setGroupCi(true)}>
+             <LogIn className="size-4" />
+             {translate("Check in whole group ({v0})", { v0: String(d.group.to_check_in) })}
+           </Button>
+@@ -787,6 +768,10 @@ export default function ReservationDetail({
+           }}
+         />
+       )}
++      {groupCi && d.group && (
++        <SrGroupCheckIn group={d.group.name} groupName={d.group.group_name}
++          onClose={() => { setGroupCi(false); refresh(); reload() }} onDone={() => { refresh() }} />
++      )}
+       {markingNoShow && (
+         <NoShowDialog
+           reservation={name}

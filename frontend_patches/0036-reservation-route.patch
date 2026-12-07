@@ -1,6 +1,8 @@
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index 1889768..c99dc9b 100644
 --- a/frontend/src/App.tsx
 +++ b/frontend/src/App.tsx
-@@ -83,6 +83,7 @@
+@@ -83,6 +83,7 @@ const Groups = lazy(() => import("./screens/Groups"))
  const KitchenPrinters = lazy(() => import("./screens/KitchenPrinters"))
  const Today = lazy(() => import("./screens/Today"))
  const ConfiguredScreen = lazy(() => import("./screens/ConfiguredScreen"))
@@ -8,7 +10,7 @@
  const CalendarView = lazy(() =>
    import("./components/CalendarView").then((m) => ({ default: m.CalendarView })),
  )
-@@ -224,6 +225,10 @@
+@@ -222,6 +223,10 @@ export default function App() {
              path="reservations"
              element={<ConfiguredScreen config="reservationsConfig" />}
            />
@@ -19,6 +21,9 @@
            <Route path="grc/:name" element={<RegistrationCard />} />
            <Route path="group-quote/:name" element={<GroupQuotation />} />
            <Route path="cancelled/:name" element={<CancellationLetter />} />
+diff --git a/frontend/src/screens/ReservationRoute.tsx b/frontend/src/screens/ReservationRoute.tsx
+new file mode 100644
+index 0000000..24ea6d3
 --- /dev/null
 +++ b/frontend/src/screens/ReservationRoute.tsx
 @@ -0,0 +1,21 @@

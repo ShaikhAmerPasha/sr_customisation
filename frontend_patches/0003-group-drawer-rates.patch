@@ -1,5 +1,5 @@
 diff --git a/frontend/src/components/GroupControl.tsx b/frontend/src/components/GroupControl.tsx
-index 8db433f2..99a524e6 100644
+index 4546c41..9fd3064 100644
 --- a/frontend/src/components/GroupControl.tsx
 +++ b/frontend/src/components/GroupControl.tsx
 @@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
@@ -229,7 +229,7 @@ index 8db433f2..99a524e6 100644
              <div className="space-y-3 rounded-lg border border-zinc-200 p-3 text-sm">
 diff --git a/frontend/src/components/SrGroupBill.tsx b/frontend/src/components/SrGroupBill.tsx
 new file mode 100644
-index 00000000..133e5d9e
+index 0000000..133e5d9
 --- /dev/null
 +++ b/frontend/src/components/SrGroupBill.tsx
 @@ -0,0 +1,136 @@

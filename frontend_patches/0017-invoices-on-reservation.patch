@@ -1,21 +1,6 @@
---- a/frontend/src/screens/ReservationDetail.tsx
-+++ b/frontend/src/screens/ReservationDetail.tsx
-@@ -47,6 +47,7 @@
- import StayInstructions from "../components/StayInstructions"
- import StayRates from "../components/StayRates"
- import SrBookingNotes from "../components/SrBookingNotes"
-+import SrInvoices from "../components/SrInvoices"
- import ChangeGuestDialog from "../components/ChangeGuestDialog"
- import { useAuth } from "../lib/auth"
- import { cur, fmtAmount } from "../lib/money"
-@@ -345,6 +346,7 @@
-       </div>
- 
-       {/* primary actions */}
-+      {d.status === "Checked Out" && <SrInvoices reservation={name} />}
-       <div className="flex flex-wrap items-center gap-2">
-         {d.status === "Waitlist" && (
-           <Button
+diff --git a/frontend/src/components/SrInvoices.tsx b/frontend/src/components/SrInvoices.tsx
+new file mode 100644
+index 0000000..ce9c432
 --- /dev/null
 +++ b/frontend/src/components/SrInvoices.tsx
 @@ -0,0 +1,60 @@
@@ -79,3 +64,23 @@
 +    </div>
 +  )
 +}
+diff --git a/frontend/src/screens/ReservationDetail.tsx b/frontend/src/screens/ReservationDetail.tsx
+index a63f0a4..e568c8e 100644
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -47,6 +47,7 @@ import CheckInDialog from "../components/CheckInDialog"
+ import StayInstructions from "../components/StayInstructions"
+ import StayRates from "../components/StayRates"
+ import SrBookingNotes from "../components/SrBookingNotes"
++import SrInvoices from "../components/SrInvoices"
+ import ChangeGuestDialog from "../components/ChangeGuestDialog"
+ import { useAuth } from "../lib/auth"
+ import { cur, fmtAmount } from "../lib/money"
+@@ -345,6 +346,7 @@ export default function ReservationDetail({
+       </div>
+ 
+       {/* primary actions */}
++      {d.status === "Checked Out" && <SrInvoices reservation={name} />}
+       <div className="flex flex-wrap items-center gap-2">
+         {d.status === "Waitlist" && (
+           <Button

@@ -1,8 +1,8 @@
 diff --git a/frontend/src/components/CheckInDialog.tsx b/frontend/src/components/CheckInDialog.tsx
-index 187f526b..03af68b4 100644
+index d3a93c3..97a7b9f 100644
 --- a/frontend/src/components/CheckInDialog.tsx
 +++ b/frontend/src/components/CheckInDialog.tsx
-@@ -26,6 +26,7 @@ import { SignaturePad } from "./SignaturePad"
+@@ -28,6 +28,7 @@ import { SignaturePad } from "./SignaturePad"
  import DepositPanel, { type DepositState } from "./DepositPanel"
  import SecurityDepositPanel, { type SecurityDepositState } from "./SecurityDepositPanel"
  import RoomChangeDialog from "./RoomChangeDialog"
@@ -10,7 +10,7 @@ index 187f526b..03af68b4 100644
  import TillCard, { type TillState } from "./TillCard"
  import {
    StepFlowFooter,
-@@ -62,7 +63,7 @@ interface Room {
+@@ -64,7 +65,7 @@ interface Room {
    housekeeping_status: string
  }
  
@@ -19,7 +19,7 @@ index 187f526b..03af68b4 100644
    reservation: {
      name: string
      status: string
-@@ -327,7 +328,7 @@ function Row(props: { label: string; value: React.ReactNode; strong?: boolean })
+@@ -330,7 +331,7 @@ function Row(props: { label: string; value: React.ReactNode; strong?: boolean })
    )
  }
  
@@ -28,7 +28,7 @@ index 187f526b..03af68b4 100644
    reservation: string
    onDone: () => void
    onClose: () => void
-@@ -1449,3 +1450,12 @@ function StayInfoCard({ flow }: { flow: Flow }) {
+@@ -1463,3 +1464,12 @@ function StayInfoCard({ flow }: { flow: Flow }) {
      </div>
    )
  }
@@ -43,7 +43,7 @@ index 187f526b..03af68b4 100644
 +}
 diff --git a/frontend/src/components/SrCheckIn.tsx b/frontend/src/components/SrCheckIn.tsx
 new file mode 100644
-index 00000000..c52e610f
+index 0000000..c52e610
 --- /dev/null
 +++ b/frontend/src/components/SrCheckIn.tsx
 @@ -0,0 +1,547 @@

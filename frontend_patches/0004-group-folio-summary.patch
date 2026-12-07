@@ -1,8 +1,8 @@
 diff --git a/frontend/src/screens/FolioView.tsx b/frontend/src/screens/FolioView.tsx
-index a74e81c4..e2cef928 100644
+index a7dc537..3393cd7 100644
 --- a/frontend/src/screens/FolioView.tsx
 +++ b/frontend/src/screens/FolioView.tsx
-@@ -22,6 +22,7 @@ import {
+@@ -24,6 +24,7 @@ import {
    CardTitle,
  } from "../components/ui/card"
  import { CardNetworkPicker } from "../components/CardNetworkPicker"
@@ -10,7 +10,7 @@ index a74e81c4..e2cef928 100644
  import { cardArgs, cardProblem, isCard } from "../lib/cardNetwork"
  
  
-@@ -786,6 +787,9 @@ export default function FolioView() {
+@@ -809,6 +810,9 @@ export default function FolioView() {
          )
        })()}
  
