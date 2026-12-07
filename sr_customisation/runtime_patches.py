@@ -24,6 +24,7 @@ def apply(*_args, **_kwargs):
 		_patch_room_counts()
 		_patch_youth_ids()
 		_patch_pos_move_sync()
+		_patch_checkout_preview()
 		_done = True  # only after both patches are in; a failed import is retried on the next request
 
 
@@ -217,3 +218,48 @@ def _patch_pos_move_sync():
 
 	move_reservation._sr_pos_sync = True
 	kamra_api.move_reservation = move_reservation
+
+
+def _patch_checkout_preview():
+	"""Ensure checkout_context bill_split.will_post_lines reflects agreed rate & excludes already-posted nights."""
+	import frappe
+	from frappe.utils import flt
+	from kamra import api as kamra_api
+
+	original = kamra_api.checkout_context
+	if getattr(original, "_sr_preview", False):
+		return
+
+	@frappe.whitelist()
+	def checkout_context(*args, **kwargs):
+		kwargs.pop("cmd", None)
+		ctx = original(*args, **kwargs)
+		if not isinstance(ctx, dict):
+			return ctx
+		bs = ctx.get("bill_split")
+		if isinstance(bs, dict):
+			target_at_co = flt(bs.get("at_checkout"))
+			for f in ctx.get("folios") or []:
+				charges = f.get("charges") or []
+				cur_ch = sum(flt(c.get("total")) for c in charges)
+				if target_at_co >= 0 and abs(cur_ch - target_at_co) > 0.05 and cur_ch > 0:
+					r = target_at_co / cur_ch
+					for c in charges:
+						c["amount"] = round(flt(c.get("amount")) * r, 2)
+						c["gst_amount"] = round(flt(c.get("gst_amount")) * r, 2)
+						c["total"] = round(flt(c.get("total")) * r, 2)
+		if not isinstance(bs, dict) or not bs.get("will_post_lines"):
+			return ctx
+		target_will_post = flt(bs.get("at_checkout")) - flt(bs.get("on_folio_now"))
+		lines = bs["will_post_lines"]
+		cur_sum = sum(flt(l.get("amount")) + flt(l.get("gst_amount")) for l in lines)
+		if target_will_post >= 0 and abs(cur_sum - target_will_post) > 0.05 and cur_sum > 0:
+			ratio = target_will_post / cur_sum
+			for l in lines:
+				l["amount"] = round(flt(l.get("amount")) * ratio, 2)
+				l["gst_amount"] = round(flt(l.get("gst_amount")) * ratio, 2)
+			bs["will_post"] = round(target_will_post, 2)
+		return ctx
+
+	checkout_context._sr_preview = True
+	kamra_api.checkout_context = checkout_context
