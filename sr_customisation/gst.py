@@ -6,6 +6,7 @@ failure never blocks a booking: the screen falls back to typing the details.
 """
 
 import re
+import time
 
 import frappe
 import requests
@@ -79,14 +80,22 @@ def lookup(gstin: str):
 	cache_key = f"sr_gst_lookup:{g}"
 	hit = frappe.cache.get_value(cache_key)
 	if hit:
-		return hit
+		return {**hit, "cached": 1}
 	key = frappe.conf.get("gstinapi_key")
 	if not key:
 		return {"ok": False, "error": _("GST lookup is not set up. Type the company details."), "manual": 1}
-	try:
-		r = requests.get(API_URL.format(g), headers={"x-api-key": key}, timeout=12)
-		body = r.json()
-	except Exception:
+	r = body = None
+	for attempt in range(2):  # one retry for a timeout, 429 or 5xx; never for a bad key or a missing number
+		try:
+			r = requests.get(API_URL.format(g), headers={"x-api-key": key}, timeout=12)
+			if r.status_code != 429 and r.status_code < 500:
+				body = r.json()
+				break
+		except Exception:
+			r = None
+		if attempt == 0:
+			time.sleep(1)
+	if body is None:
 		return {"ok": False, "error": _("GST lookup is not reachable now. Type the company details."), "manual": 1}
 	if r.status_code != 200 or not body.get("success"):
 		msg = (body or {}).get("error") or (body or {}).get("message") or ""
@@ -113,6 +122,10 @@ def lookup(gstin: str):
 		"gst_registered_on": d.get("registration_date") or "",
 		"credit_allowed": 1 if (d.get("status") or "").lower() == "active" else 0,
 	}}
+	status = (d.get("status") or "").strip()
+	if status.lower() != "active":  # never shown as a clean registration
+		out["warning"] = _("This GST registration is {0}, not Active. Check with the company before billing it.").format(status or _("of unknown status"))
+	out["fetched_at"] = str(frappe.utils.now_datetime())
 	frappe.cache.set_value(cache_key, out, expires_in_sec=24 * 3600)
 	return out
 
