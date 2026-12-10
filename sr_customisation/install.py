@@ -62,8 +62,65 @@ def ensure_restaurant_tables():
 			frappe.db.set_value("POS Outlet", name, "tables", "\n".join(f"T{i}" for i in range(1, 31)), update_modified=False)
 
 
+# Accounts the Kamra night-audit journal entry needs, per ERPNext company: (name, parent, root type, account type).
+# "{a}" is the company abbreviation. The payment account is a placeholder until the accountant names the real
+# cash and bank accounts (the old Cash and Bank accounts are disabled in SR's books).
+BOOK_ACCOUNTS = {
+	"room": ("Room Revenue", "Direct Income - {a}", "Income", "Income Account"),
+	"fb": ("F&B Revenue", "Direct Income - {a}", "Income", "Income Account"),
+	"other": ("Other Revenue", "Direct Income - {a}", "Income", "Income Account"),
+	"guest": ("Guest Ledger", "Current Assets - {a}", "Asset", None),
+	"city": ("City Ledger", "Current Assets - {a}", "Asset", None),
+	"cash": ("Front Desk Cash", "Cash In Hand - {a}", "Asset", "Cash"),
+	"deposit": ("Guest Deposits", "Current Liabilities - {a}", "Liability", None),
+	"package": ("Package Liability", "Current Liabilities - {a}", "Liability", None),
+}
+ROOM_CODES = "1000 1010 1200 1210 1300 1320 1330 9000 9100".split()
+FB_CODES = "1100 2000 2100".split()
+OTHER_CODES = "1220 3000 3100 3200 8000 8100".split()
+PAY_CODES = "9001 9002 9003 9004".split()
+
+
+def ensure_erpnext_books():
+	"""For each property whose name is an ERPNext company: make the accounts Kamra's night-audit journal needs and
+	fill an empty account map, company and cost center. Posting stays OFF: switch it on in Settings, Finance,
+	ERPNext books, once the accountant has checked the map. An account map that is not empty is never touched."""
+	if "erpnext" not in frappe.get_installed_apps() or not frappe.db.has_table("Property Setting"):
+		return
+	for prop in frappe.get_all("Property", pluck="name"):
+		abbr = frappe.db.get_value("Company", prop, "abbr")
+		if not abbr or frappe.db.get_value("Property Setting", {"property": prop, "setting_key": "erpnext_account_map"}, "value"):
+			continue
+		made = {}
+		for key, (name, parent, root, kind) in BOOK_ACCOUNTS.items():
+			full, parent = f"{name} - {abbr}", parent.format(a=abbr)
+			if not frappe.db.exists("Account", full):
+				if not frappe.db.exists("Account", parent):
+					break  # a chart this code does not know: leave the books alone
+				frappe.get_doc({"doctype": "Account", "account_name": name, "company": prop, "parent_account": parent,
+				                "root_type": root, "account_type": kind, "is_group": 0}).insert(ignore_permissions=True)
+			made[key] = full
+		else:
+			rows = [f"Guest = {made['guest']}", f"Deposit = {made['deposit']}", f"AR = {made['city']}",
+			        f"Package = {made['package']}", f"CGST = CGST - {abbr}", f"SGST = SGST - {abbr}",
+			        f"1310 = Other Chargers - {abbr}", f"9200 = Rounded Off - {abbr}"]
+			rows +=[f"{c} = {made['room']}" for c in ROOM_CODES] + [f"{c} = {made['fb']}" for c in FB_CODES]
+			rows += [f"{c} = {made['other']}" for c in OTHER_CODES] + [f"{c} = {made['cash']}" for c in PAY_CODES]
+			cc = f"Main - {abbr}"
+			for key, value in {"erpnext_company": prop, "erpnext_cost_center": cc if frappe.db.exists("Cost Center", cc) else "",
+			                   "erpnext_account_map": "\n".join(rows)}.items():
+				name = frappe.db.get_value("Property Setting", {"property": prop, "setting_key": key})
+				if name:
+					frappe.db.set_value("Property Setting", name, "value", value)
+				else:
+					frappe.get_doc({"doctype": "Property Setting", "property": prop, "setting_key": key,
+					                "value": value}).insert(ignore_permissions=True)
+			frappe.clear_cache()
+
+
 def after_migrate():
 	ensure_rate_policy_defaults()
 	ensure_no_security_deposit()
 	ensure_dummy_rooms()
 	ensure_restaurant_tables()
+	ensure_erpnext_books()
