@@ -335,3 +335,6 @@ scheduler_events = {"cron": {"* * * * *": ["sr_customisation.reminders.run"],
 page_renderer = ["sr_customisation.renderer.SRKamraRenderer"]
 
 after_migrate = ["sr_customisation.install.after_migrate"]
+
+# store, kitchen and restaurant staff land in ERPNext, not on Kamra's dashboard
+get_website_user_home_page = "sr_customisation.home_page.user_home_page"

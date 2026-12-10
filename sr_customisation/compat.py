@@ -74,6 +74,11 @@ def check():
 	need(callable(getattr(erpnext_bridge, "journal_lines", None)), "kamra.erpnext_bridge.journal_lines is gone")
 	need(callable(getattr(erpnext_bridge, "account_map", None)), "kamra.erpnext_bridge.account_map is gone")
 
+	from sr_customisation.home_page import KAMRA_ROLES
+
+	have = set(frappe.get_all("Role", pluck="name"))
+	need(KAMRA_ROLES <= have, f"home_page.KAMRA_ROLES names roles that are gone: {sorted(KAMRA_ROLES - have)}")
+
 	stamp = frappe.get_app_path("sr_customisation", "public", "frontend", "built_against.json")
 	import json, os
 

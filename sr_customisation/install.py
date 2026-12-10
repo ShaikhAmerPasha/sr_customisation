@@ -118,9 +118,38 @@ def ensure_erpnext_books():
 			frappe.clear_cache()
 
 
+def ensure_hk_consumption():
+	"""Housekeeping consumption is an ERPNext Material Issue from the HouseKeeping warehouse, not a Kamra event.
+
+	The old "Room cleaning stock entry" script drew a hard-coded warehouse and posted a stock entry on room status,
+	which gave no real per-room numbers. Turn it off, drop the Room Cleaning Entry and Room Number shortcuts from the
+	HouseKeeping workspace (the records stay), and give that workspace one "HK Consumption" shortcut instead."""
+	import json
+
+	script = "Room cleaning stock entry"
+	if frappe.db.exists("Server Script", script) and not frappe.db.get_value("Server Script", script, "disabled"):
+		frappe.db.set_value("Server Script", script, "disabled", 1)
+	if not frappe.db.exists("Workspace", "HouseKeeping"):
+		return
+	label = "HK Consumption (Material Issue)"
+	w = frappe.get_doc("Workspace", "HouseKeeping")
+	if any(s.label == label for s in w.shortcuts):
+		return
+	drop = {"Room Cleaning Entry", "Room Number"}
+	w.shortcuts = [s for s in w.shortcuts if s.label not in drop]
+	w.append("shortcuts", {"label": label, "type": "URL", "color": "Green",
+	                       "url": "/desk/stock-entry/new?stock_entry_type=Material%20Issue&company=SR%20Continental"})
+	blocks = [b for b in json.loads(w.content or "[]")
+	          if not (b["type"] == "shortcut" and b["data"]["shortcut_name"] in drop)]
+	blocks.insert(1, {"id": "hkconsum01", "type": "shortcut", "data": {"shortcut_name": label, "col": 3}})
+	w.content = json.dumps(blocks)
+	w.save(ignore_permissions=True)
+
+
 def after_migrate():
 	ensure_rate_policy_defaults()
 	ensure_no_security_deposit()
 	ensure_dummy_rooms()
 	ensure_restaurant_tables()
 	ensure_erpnext_books()
+	ensure_hk_consumption()
