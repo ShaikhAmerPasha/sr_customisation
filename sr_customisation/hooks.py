@@ -328,7 +328,8 @@ doc_events = {
 }
 
 # timed requests (wake-up call, early breakfast, airport pickup): ring the department's bell before they are due
-scheduler_events = {"cron": {"* * * * *": ["sr_customisation.reminders.run"]}}
+scheduler_events = {"cron": {"* * * * *": ["sr_customisation.reminders.run"],
+                              "20 * * * *": ["sr_customisation.books_catchup.run"]}}
 
 # serves the SR build of Kamra's screens (steps aside if it is missing or stale)
 page_renderer = ["sr_customisation.renderer.SRKamraRenderer"]
