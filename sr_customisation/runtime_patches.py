@@ -25,6 +25,7 @@ def apply(*_args, **_kwargs):
 		_patch_youth_ids()
 		_patch_pos_move_sync()
 		_patch_checkout_preview()
+		_patch_gst_split()
 		_done = True  # only after both patches are in; a failed import is retried on the next request
 
 
@@ -263,3 +264,19 @@ def _patch_checkout_preview():
 
 	checkout_context._sr_preview = True
 	kamra_api.checkout_context = checkout_context
+
+
+def _patch_gst_split():
+	"""The ERPNext journal entry books GST as CGST and SGST when the account map names both (see gst_split.py)."""
+	from kamra import erpnext_bridge
+
+	original = erpnext_bridge.journal_lines
+	if getattr(original, "_sr", False):
+		return
+
+	def journal_lines(rows, accounts):
+		from sr_customisation.gst_split import split_tax
+		return split_tax(original, rows, accounts)
+
+	journal_lines._sr = True
+	erpnext_bridge.journal_lines = journal_lines

@@ -69,6 +69,11 @@ def check():
 		have = {f.fieldname for f in frappe.get_meta(dt).fields}
 		need(fields <= have, f"{dt} lost fields: {sorted(fields - have)}")
 
+	from kamra import erpnext_bridge
+
+	need(callable(getattr(erpnext_bridge, "journal_lines", None)), "kamra.erpnext_bridge.journal_lines is gone")
+	need(callable(getattr(erpnext_bridge, "account_map", None)), "kamra.erpnext_bridge.account_map is gone")
+
 	stamp = frappe.get_app_path("sr_customisation", "public", "frontend", "built_against.json")
 	import json, os
 
