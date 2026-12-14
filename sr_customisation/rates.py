@@ -26,7 +26,7 @@ def _can_set_rate_or_flag() -> bool:
 kamra_api._can_set_rate = _can_set_rate_or_flag
 
 _EXTRA = ("agreed_rate", "agreed_rate_tax_mode", "rate_approved_by", "rate_discount_reason", "gst_number",
-	"internal_remarks", "new_company", "complimentary", "sr_youth", "sr_title")
+	"internal_remarks", "new_company", "complimentary", "sr_youth", "sr_title", "sr_comp_plan")
 
 
 def _approvers(property: str) -> list[str]:
@@ -240,6 +240,29 @@ def _single(kw: dict, enforce: bool):
 	return extra, info
 
 
+# what a complimentary stay includes, and the meal plan code that carries it (EP, CP, MAP, AP)
+COMP_PLANS = {
+	"Room Only": "EP",
+	"Room + Breakfast": "CP",
+	"Room + Breakfast + Lunch or Dinner": "MAP",
+	"Room + All Meals": "AP",
+}
+
+
+def _comp_plan(kw: dict, extra: dict) -> str:
+	"""The chosen complimentary plan, checked. The booking's meal plan is set to the one that matches it, so the
+	kitchen, the bill and the report all say the same thing."""
+	plan = (extra.get("sr_comp_plan") or "").strip()
+	if plan not in COMP_PLANS:
+		frappe.throw(_("Choose what the complimentary stay includes: {0}.").format(", ".join(COMP_PLANS)))
+	code = COMP_PLANS[plan]
+	meal = frappe.db.get_value("Meal Plan", {"property": kw.get("property"), "code": code, "disabled": 0}, "name")
+	if not meal:
+		frappe.throw(_("This property has no {0} meal plan. Add it under Meal Plans, then book again.").format(code))
+	kw["meal_plan"] = meal
+	return plan
+
+
 def _complimentary(kw: dict, extra: dict, enforce: bool):
 	"""A complimentary room: the room, its meal plan and extra guests are free. Who approved it and why are
 	required, and are kept on the booking. The prices are set to zero on save (apply_complimentary), after
@@ -247,12 +270,13 @@ def _complimentary(kw: dict, extra: dict, enforce: bool):
 	approver = (extra.get("rate_approved_by") or "").strip()
 	reason = (extra.get("rate_discount_reason") or "").strip()
 	if enforce:
+		plan = _comp_plan(kw, extra)
 		if not approver:
 			frappe.throw(_("Pick who approved the complimentary room."))
 		if not reason:
 			frappe.throw(_("Give the reason the room is complimentary."))
-		text = _("Complimentary room, approved by {0}: {1}").format(approver, reason)
-		values = {**_common(extra), "sr_is_comp": 1, "sr_comp_by": approver, "sr_comp_reason": reason,
+		text = _("Complimentary room ({0}), approved by {1}: {2}").format(plan, approver, reason)
+		values = {**_common(extra), "sr_is_comp": 1, "sr_comp_plan": plan, "sr_comp_by": approver, "sr_comp_reason": reason,
 		          "rate_approved_by": approver, "rate_discount_reason": reason}
 		_plan([{"sig": None, "values": values, "comment": text}], {})
 	return None

@@ -146,7 +146,35 @@ def ensure_hk_consumption():
 	w.save(ignore_permissions=True)
 
 
+def ensure_stay_times():
+	"""Check-in 14:00 and check-out 12:00, set once per property.
+
+	Kamra's own default check-out is 11:00. The booking screen, late check-out fees and the automatic check-out
+	read these two Property fields. A time the hotel changes later is kept: the marker stops this running again."""
+	if not frappe.db.has_column("Property", "checkout_time"):
+		return
+	for name in frappe.get_all("Property", pluck="name"):
+		marker = f"sr_stay_times_{name}"
+		if frappe.db.get_default(marker):
+			continue
+		frappe.db.set_value("Property", name, {"checkin_time": "14:00:00", "checkout_time": "12:00:00"}, update_modified=False)
+		frappe.db.set_default(marker, "1")
+
+
+def ensure_ap_meal_plan():
+	"""Kamra seeds EP, CP and MAP. A complimentary stay with all three meals needs AP (American Plan) too.
+
+	Priced at 0 like the other plans here; a plan the property already has is left as it is."""
+	for prop in frappe.get_all("Property", pluck="name"):
+		if frappe.db.exists("Meal Plan", {"property": prop, "code": "AP"}):
+			continue
+		frappe.get_doc({"doctype": "Meal Plan", "property": prop, "code": "AP", "label": "American Plan",
+		                "price_per_adult": 0, "price_per_child": 0}).insert(ignore_permissions=True)
+
+
 def after_migrate():
+	ensure_ap_meal_plan()
+	ensure_stay_times()
 	ensure_rate_policy_defaults()
 	ensure_no_security_deposit()
 	ensure_dummy_rooms()

@@ -1,0 +1,144 @@
+diff --git a/frontend/src/components/BookingDialog.tsx b/frontend/src/components/BookingDialog.tsx
+index 020f7e3..88d7ea9 100644
+--- a/frontend/src/components/BookingDialog.tsx
++++ b/frontend/src/components/BookingDialog.tsx
+@@ -112,6 +112,6 @@ const inputCls =
+ 
+-function Field(props: { label: string; children: React.ReactNode }) {
++function Field(props: { label: string; children: React.ReactNode; className?: string }) {
+   useUILanguage()
+   return (
+-    <label className="block">
++    <label className={"block " + (props.className ?? "")}>
+       <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">
+@@ -197,2 +197,4 @@ export function BookingDialog(props: {
+   const [comp, setComp] = useState(false)
++  // SR: what the complimentary stay includes; required while Complimentary is ticked
++  const [compPlan, setCompPlan] = useState("")
+   const [discReason, setDiscReason] = useState("")
+@@ -524,3 +526,3 @@ export function BookingDialog(props: {
+   const rateArgs = compOn
+-    ? { complimentary: 1 }
++    ? { complimentary: 1, sr_comp_plan: compPlan }
+     : agreedNum > 0 && !dayUse ? { agreed_rate: agreedNum, agreed_rate_tax_mode: agreedMode } : {}
+@@ -1194,2 +1196,4 @@ export function BookingDialog(props: {
+     }, 0)
++    // SR: a complimentary room is free, so a walk-in is not asked to pay its normal value
++    if (compOn) return addonsGross
+     // the OTA's sold price covers every room of the booking
+@@ -1232,2 +1236,3 @@ export function BookingDialog(props: {
+     rateNeedsApproval ||
++    (compOn && !compPlan) ||
+     gstBad ||
+@@ -1875,6 +1880,7 @@ export function BookingDialog(props: {
+                 </div>
+-                  <Field label={t("Check-in")}>
++                  <Field label={t("Check-in")} className={!dayUse && !walkIn ? "col-span-2" : undefined}>
++                    <div className="flex gap-1.5">
+                     <input
+                       type="date"
+-                      className={inputCls + (walkIn ? " bg-zinc-50 text-zinc-500" : "")}
++                      className={inputCls + " !w-auto min-w-0 flex-1" + (walkIn ? " bg-zinc-50 text-zinc-500" : "")}
+                       min={todayLocal()}
+@@ -1888,2 +1894,13 @@ export function BookingDialog(props: {
+                     />
++                    {/* SR: the arrival time sits beside the date (property check-in time, 14:00) */}
++                    {!dayUse && !walkIn && (
++                      <input
++                        type="time"
++                        aria-label={t("Check-in time")}
++                        className={inputCls + " !w-[7.25rem] shrink-0"}
++                        value={stayIn}
++                        onChange={(e) => setStayTimes((x) => ({ ...x, from: e.target.value }))}
++                      />
++                    )}
++                    </div>
+                     {pastCheckIn && (
+@@ -1925,6 +1942,7 @@ export function BookingDialog(props: {
+                     <>
+-                      <Field label={t("Check-out")}>
++                      <Field label={t("Check-out")} className={!walkIn ? "col-span-2" : undefined}>
++                        <div className="flex gap-1.5">
+                         <input
+                           type="date"
+-                          className={inputCls}
++                          className={inputCls + " !w-auto min-w-0 flex-1"}
+                           min={shiftDate(form.check_in_date || todayLocal(), 1)}
+@@ -1943,2 +1961,13 @@ export function BookingDialog(props: {
+                         />
++                        {/* SR: the departure time sits beside the date (property check-out time, 12:00) */}
++                        {!walkIn && (
++                          <input
++                            type="time"
++                            aria-label={t("Check-out time")}
++                            className={inputCls + " !w-[7.25rem] shrink-0"}
++                            value={stayOut}
++                            onChange={(e) => setStayTimes((x) => ({ ...x, to: e.target.value }))}
++                          />
++                        )}
++                        </div>
+                         {outError && (
+@@ -1960,2 +1989,4 @@ export function BookingDialog(props: {
+                       </Field>
++                      {/* SR: guests start on a new row, so the dates and their times stay together */}
++                      {!walkIn && <div className="col-span-full" aria-hidden />}
+                     </>
+@@ -2003,22 +2034,2 @@ export function BookingDialog(props: {
+                 <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3 lg:grid-cols-6">
+-                  {!dayUse && !walkIn && (
+-                    <>
+-                      <Field label={t("Arrival time")}>
+-                        <input
+-                          type="time"
+-                          className={inputCls}
+-                          value={stayIn}
+-                          onChange={(e) => setStayTimes((x) => ({ ...x, from: e.target.value }))}
+-                        />
+-                      </Field>
+-                      <Field label={t("Departure time")}>
+-                        <input
+-                          type="time"
+-                          className={inputCls}
+-                          value={stayOut}
+-                          onChange={(e) => setStayTimes((x) => ({ ...x, to: e.target.value }))}
+-                        />
+-                      </Field>
+-                    </>
+-                  )}
+                   {options?.property.pets_allowed ? (
+@@ -2194,5 +2205,15 @@ export function BookingDialog(props: {
+                     {compOn && (
+-                      <p className="col-span-2 pb-1 text-xs text-zinc-500 sm:col-span-6">
+-                        {t("The room, its meal plan and extra guests are free. Restaurant and laundry bills are charged unless the bill is marked NC.")}
+-                      </p>
++                      <>
++                        <Field label={t("Complimentary includes")} className="col-span-2">
++                          <select className={inputCls} value={compPlan} onChange={(e) => setCompPlan(e.target.value)} aria-required>
++                            <option value="">{t("Choose what is free…")}</option>
++                            {["Room Only", "Room + Breakfast", "Room + Breakfast + Lunch or Dinner", "Room + All Meals"].map((x) => (
++                              <option key={x} value={x}>{t(x)}</option>
++                            ))}
++                          </select>
++                        </Field>
++                        <p className="col-span-2 self-end pb-1 text-xs text-zinc-500 sm:col-span-4">
++                          {t("The room, the meals in the chosen plan and extra guests are free. Meals outside the plan, restaurant and laundry bills are charged.")}
++                        </p>
++                      </>
+                     )}
+@@ -2851,3 +2872,3 @@ export function BookingDialog(props: {
+                       {compOn
+-                        ? <>{t("Complimentary")} <span className="font-normal text-zinc-500">· {t("normal value")} {cur()}{inr(grandTotal)}</span></>
++                        ? <>{t("Complimentary")} <span className="font-normal text-zinc-500">· {t("normal value")} {cur()}{inr(quote?.amount_after_tax ?? 0)}</span></>
+                         : <>{t("Total")} {cur()}{inr(grandTotal)}</>}
+diff --git a/frontend/src/components/SrBookingNotes.tsx b/frontend/src/components/SrBookingNotes.tsx
+index eba7211..5150b3e 100644
+--- a/frontend/src/components/SrBookingNotes.tsx
++++ b/frontend/src/components/SrBookingNotes.tsx
+@@ -22,2 +22,3 @@ interface Extras {
+   comp_reason?: string | null
++  comp_plan?: string | null
+   comp_value?: number | null
+@@ -82,2 +83,3 @@ export default function SrBookingNotes({ reservation }: { reservation: string })
+             <Item label="Complimentary room" value={<b className="text-amber-700">{translate("COMP")}</b>} />
++            {x.comp_plan ? <Item label="Includes" value={translate(x.comp_plan)} /> : null}
+             <Item label="Approved by" value={x.comp_by} />

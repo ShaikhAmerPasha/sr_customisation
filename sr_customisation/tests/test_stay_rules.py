@@ -119,3 +119,23 @@ class TestTitled(unittest.TestCase):
 	def test_name_that_already_has_the_title_is_not_doubled(self):
 		self.assertEqual(sr.titled("Mrs Asha Rao", "Mrs"), "Mrs Asha Rao")
 		self.assertEqual(sr.titled("Mrsa Rao", "Mrs"), "Mrs Mrsa Rao")
+
+
+class TestCompPlan(unittest.TestCase):
+	def test_plan_sets_meal_plan(self):
+		from unittest import mock
+		from sr_customisation.rates import _comp_plan
+		for plan, code in {"Room Only": "EP", "Room + Breakfast": "CP",
+		                   "Room + Breakfast + Lunch or Dinner": "MAP", "Room + All Meals": "AP"}.items():
+			kw = {"property": "P"}
+			with mock.patch("frappe.db.get_value", return_value=f"P-{code}") as gv:
+				self.assertEqual(_comp_plan(kw, {"sr_comp_plan": plan}), plan)
+			self.assertEqual(kw["meal_plan"], f"P-{code}")
+			self.assertEqual(gv.call_args[0][1]["code"], code)
+
+	def test_missing_or_unknown_plan_refused(self):
+		import frappe
+		from sr_customisation.rates import _comp_plan
+		for bad in (None, "", "Free All"):
+			with self.assertRaises(frappe.ValidationError):
+				_comp_plan({"property": "P"}, {"sr_comp_plan": bad})

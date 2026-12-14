@@ -33,10 +33,10 @@ def report(property: str, from_date: str | None = None, to_date: str | None = No
 			"Reservation",
 			filters={"property": property, "sr_is_comp": 1, "check_in_date": ["between", [from_date, to_date]],
 			         "status": ["not in", ["Cancelled", "No Show"]]},
-			fields=["name", "guest_name", "room", "check_in_date", "nights", "sr_comp_value", "sr_comp_by", "sr_comp_reason"]):
+			fields=["name", "guest_name", "room", "check_in_date", "nights", "sr_comp_value", "sr_comp_by", "sr_comp_reason", "sr_comp_plan"]):
 		rows.append({"date": str(r.check_in_date), "department": "Rooms", "ref": r.name, "guest": r.guest_name,
 		             "room": frappe.db.get_value("Room", r.room, "room_number") if r.room else None,
-		             "detail": f"{r.nights} night(s)", "value": flt(r.sr_comp_value), "approved_by": r.sr_comp_by,
+		             "detail": f"{r.nights} night(s)" + (f" · {r.sr_comp_plan}" if r.sr_comp_plan else ""), "value": flt(r.sr_comp_value), "approved_by": r.sr_comp_by,
 		             "reason": r.sr_comp_reason})
 	cache: dict = {}
 	for o in frappe.get_all(

@@ -458,5 +458,17 @@
   "options": "\nMr\nMrs\nMs\nMiss\nMaster\nDr\nProf\nCapt\nCol\nRev",
   "insert_after": "last_name",
   "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Reservation-sr_comp_plan",
+  "dt": "Reservation",
+  "fieldname": "sr_comp_plan",
+  "fieldtype": "Select",
+  "label": "Complimentary includes",
+  "options": "\nRoom Only\nRoom + Breakfast\nRoom + Breakfast + Lunch or Dinner\nRoom + All Meals",
+  "insert_after": "sr_is_comp",
+  "depends_on": "eval:doc.sr_is_comp",
+  "module": "SR Customisation"
  }
 ]
