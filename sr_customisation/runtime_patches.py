@@ -26,6 +26,7 @@ def apply(*_args, **_kwargs):
 		_patch_pos_move_sync()
 		_patch_checkout_preview()
 		_patch_gst_split()
+		_patch_stay_rules()
 		_done = True  # only after both patches are in; a failed import is retried on the next request
 
 
@@ -280,3 +281,50 @@ def _patch_gst_split():
 
 	journal_lines._sr = True
 	erpnext_bridge.journal_lines = journal_lines
+
+
+def _patch_stay_rules():
+	"""A payment reference on non-cash payments, and a signed registration card before check-in (see stay_rules.py)."""
+	import functools
+
+	import frappe
+	from kamra import api
+	from sr_customisation import stay_rules
+
+	original = api.add_folio_payment
+	if not getattr(original, "_sr_ref", False):
+		@frappe.whitelist()
+		@functools.wraps(original)
+		def add_folio_payment(*a, **kw):
+			g = lambda i, k: kw[k] if k in kw else (a[i] if len(a) > i else None)  # noqa: E731
+			stay_rules.require_reference(g(1, "mode"), kw.get("reference"), kw.get("kind"), kw.get("idempotency_key"))
+			return original(*a, **kw)
+
+		add_folio_payment._sr = getattr(original, "_sr", False)
+		add_folio_payment._sr_ref = True
+		api.add_folio_payment = add_folio_payment
+
+	advance = api.record_advance
+	if not getattr(advance, "_sr_ref", False):
+		@frappe.whitelist(methods=["POST"])
+		@functools.wraps(advance)
+		def record_advance(*a, **kw):
+			# before the booking is confirmed and the folio opened, so a missing reference changes nothing
+			g = lambda i, k: kw[k] if k in kw else (a[i] if len(a) > i else None)  # noqa: E731
+			stay_rules.require_reference(g(2, "mode") or "Cash", g(3, "reference"), "Advance", kw.get("idempotency_key"))
+			return advance(*a, **kw)
+
+		record_advance._sr = getattr(advance, "_sr", False)
+		record_advance._sr_ref = True
+		api.record_advance = record_advance
+
+	check_in = api.check_in
+	if not getattr(check_in, "_sr_sign", False):
+		@frappe.whitelist(methods=["POST"])
+		@functools.wraps(check_in)
+		def checked_in(*a, **kw):
+			stay_rules.require_check_in_ready(kw["reservation"] if "reservation" in kw else a[0])
+			return check_in(*a, **kw)
+
+		checked_in._sr_sign = True
+		api.check_in = checked_in

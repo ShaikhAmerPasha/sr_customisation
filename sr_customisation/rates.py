@@ -26,7 +26,7 @@ def _can_set_rate_or_flag() -> bool:
 kamra_api._can_set_rate = _can_set_rate_or_flag
 
 _EXTRA = ("agreed_rate", "agreed_rate_tax_mode", "rate_approved_by", "rate_discount_reason", "gst_number",
-	"internal_remarks", "new_company", "complimentary", "sr_youth")
+	"internal_remarks", "new_company", "complimentary", "sr_youth", "sr_title")
 
 
 def _approvers(property: str) -> list[str]:
@@ -295,11 +295,28 @@ def get_quote(**kw):
 	return q
 
 
+def _set_title(result, title):
+	from sr_customisation.stay_rules import TITLES
+
+	"""Save the title the desk chose (Mr, Mrs, ...) on the booking's guest. A blank title leaves the guest's own."""
+	title = (title or "").strip()
+	if not title:
+		return result
+	if title not in TITLES:
+		frappe.throw(_("Title must be one of: {0}.").format(", ".join(TITLES)))
+	ref = result.get("reservation") if isinstance(result, dict) else None
+	guest = result.get("guest") if isinstance(result, dict) else None
+	guest = guest or (ref and frappe.db.get_value("Reservation", ref, "guest"))
+	if guest:
+		frappe.db.set_value("Guest", guest, "sr_title", title, update_modified=False)
+	return result
+
+
 @frappe.whitelist(methods=["POST"])
 def create_booking(**kw):
-	_single(kw, enforce=True)
+	extra, _info = _single(kw, enforce=True)
 	try:
-		return kamra_api.create_booking(**kw)
+		return _set_title(kamra_api.create_booking(**kw), extra.get("sr_title"))
 	finally:
 		_finish()
 
@@ -307,9 +324,10 @@ def create_booking(**kw):
 @frappe.whitelist(methods=["POST"])
 def walk_in(**kw):
 	kw.pop("payment_card_expiry", None)  # read from the request by card_expiry; Kamra's walk_in does not take it
-	_single(kw, enforce=True)
+	extra, _info = _single(kw, enforce=True)
+	kw["defer_check_in"] = 1  # the registration card is signed in the guided check-in; the guest is checked in there
 	try:
-		return kamra_api.walk_in(**kw)
+		return _set_title(kamra_api.walk_in(**kw), extra.get("sr_title"))
 	finally:
 		_finish()
 

@@ -1,0 +1,320 @@
+diff --git a/frontend/src/components/BookingDialog.tsx b/frontend/src/components/BookingDialog.tsx
+index ec4023a..020f7e3 100644
+--- a/frontend/src/components/BookingDialog.tsx
++++ b/frontend/src/components/BookingDialog.tsx
+@@ -33,3 +33,3 @@ import TillCard, { useTill } from "./TillCard"
+ import { CardNetworkPicker } from "./CardNetworkPicker"
+-import { cardProblem, isCard, splitCard } from "../lib/cardNetwork"
++import { cardProblem, isCard, refProblem, refRequired, splitCard } from "../lib/cardNetwork"
+ 
+@@ -229,2 +229,3 @@ export function BookingDialog(props: {
+   const [form, setForm] = useState({
++    title: "", // SR: Mr, Mrs, ... saved on the guest
+     guest_name: props.initial.guest_name ?? "",
+@@ -519,2 +520,3 @@ export function BookingDialog(props: {
+ 
++  const titleArgs = form.title ? { sr_title: form.title } : {}
+   const agreedNum = Number(agreed) || 0
+@@ -887,2 +889,3 @@ export function BookingDialog(props: {
+           guest_name: form.guest_name,
++          ...titleArgs,
+           phone: form.phone || undefined,
+@@ -974,2 +977,3 @@ export function BookingDialog(props: {
+         guest_name: form.guest_name,
++        ...titleArgs,
+         phone: form.phone || undefined,
+@@ -1072,2 +1076,3 @@ export function BookingDialog(props: {
+         guest_name: form.guest_name,
++        ...titleArgs,
+         phone: form.phone || undefined,
+@@ -1230,2 +1235,3 @@ export function BookingDialog(props: {
+     (payAmount > 0 && !!cardProblem(walk.pay_mode, walk.pay_network, walk.pay_last4)) ||
++    (payAmount > 0 && refProblem(walk.pay_mode, walk.pay_reference)) ||
+     (!!walk.id_number.trim() && !walk.id_type)
+@@ -1487,5 +1493,17 @@ export function BookingDialog(props: {
+                   <Field label={t("Guest name")}>
+-                    <div className="relative">
++                    <div className="relative flex gap-1.5">
++                      <select
++                        aria-label={t("Title")}
++                        className={`${inputCls} shrink-0 px-1.5`}
++                        style={{ width: "5.25rem" }}
++                        value={form.title}
++                        onChange={(e) => set("title", e.target.value)}
++                      >
++                        <option value="">{t("Title")}</option>
++                        {["Mr", "Mrs", "Ms", "Miss", "Master", "Dr", "Prof", "Capt", "Col", "Rev"].map((x) => (
++                          <option key={x} value={x}>{x}</option>
++                        ))}
++                      </select>
+                       <input
+-                        className={inputCls}
++                        className={`${inputCls} min-w-0 flex-1`}
+                         value={form.guest_name}
+@@ -1508,2 +1526,6 @@ export function BookingDialog(props: {
+                                   setHits([])
++                                  // SR: a returning guest brings their title
++                                  void call<{ sr_title?: string }>("frappe.client.get_value", { doctype: "Guest", filters: { name: h.name }, fieldname: "sr_title" })
++                                    .then((r) => { if (r?.sr_title) setForm((f) => ({ ...f, title: r.sr_title as string })) })
++                                    .catch(() => undefined)
+                                   setForm((f) => ({
+@@ -2289,4 +2311,4 @@ export function BookingDialog(props: {
+                       </Field>
+-                      {walk.pay_mode !== "Cash" && (
+-                        <Field label={t("Reference")}>
++                      {refRequired(walk.pay_mode) && (
++                        <Field label={t("Reference number (required)")}>
+                           <input
+@@ -2295,3 +2317,3 @@ export function BookingDialog(props: {
+                             onChange={(e) => setW("pay_reference", e.target.value)}
+-                            placeholder={t("Card slip / transfer ref (optional)")}
++                            placeholder={t("Card slip / UPI transaction ID / bank UTR")}
+                           />
+diff --git a/frontend/src/components/DepositPanel.tsx b/frontend/src/components/DepositPanel.tsx
+index 132f170..7e03e91 100644
+--- a/frontend/src/components/DepositPanel.tsx
++++ b/frontend/src/components/DepositPanel.tsx
+@@ -14,3 +14,3 @@ import { Button } from "./ui/button"
+ import { CardNetworkPicker } from "./CardNetworkPicker"
+-import { cardArgs, cardProblem, isCard } from "../lib/cardNetwork"
++import { cardArgs, cardProblem, isCard, refProblem, refRequired } from "../lib/cardNetwork"
+ 
+@@ -244,6 +244,7 @@ export default function DepositPanel(props: {
+               )}
+-              {payMode !== "Cash" && (
++              {refRequired(payMode) && (
+                 <input
+                   className={inputCls}
+-                  placeholder={t("Card slip / transfer ref (optional)")}
++                  aria-required
++                  placeholder={t("Reference number (required): card slip / UPI transaction ID / bank UTR")}
+                   value={reference}
+@@ -253,3 +254,3 @@ export default function DepositPanel(props: {
+               <div className="flex gap-2">
+-                <Button disabled={busy || !(Number(amount) > 0) || !!cardProblem(payMode, card.network, card.last4)} onClick={record}>
++                <Button disabled={busy || !(Number(amount) > 0) || !!cardProblem(payMode, card.network, card.last4) || refProblem(payMode, reference)} onClick={record}>
+                   {busy ? t("Saving…") : t("Record {amt}", { amt: fmt(Number(amount) || 0) })}
+diff --git a/frontend/src/components/GroupControl.tsx b/frontend/src/components/GroupControl.tsx
+index 173ec27..cbf2e47 100644
+--- a/frontend/src/components/GroupControl.tsx
++++ b/frontend/src/components/GroupControl.tsx
+@@ -18,3 +18,3 @@ import CheckOutDialog from "./CheckOutDialog"
+ import { CardNetworkPicker } from "./CardNetworkPicker"
+-import { cardArgs, cardProblem, isCard } from "../lib/cardNetwork"
++import { cardArgs, cardProblem, isCard, refProblem, refRequired } from "../lib/cardNetwork"
+ 
+@@ -184,3 +184,3 @@ export default function GroupControl({
+   const [terms, setTerms] = useState({ attrition_pct: "", deposit_due: "" })
+-  const [deposit, setDeposit] = useState<{ amount: string; mode: string; network?: string; last4?: string } | null>(null)
++  const [deposit, setDeposit] = useState<{ amount: string; mode: string; network?: string; last4?: string; reference?: string } | null>(null)
+   // one key per Take deposit press; reused on retry (#550)
+@@ -301,3 +301,3 @@ export default function GroupControl({
+   /** an advance for the whole group, paid into the group bill */
+-  const takeDeposit = (amount: number, mode: string, card?: { network?: string; last4?: string }) =>
++  const takeDeposit = (amount: number, mode: string, card?: { network?: string; last4?: string; reference?: string }) =>
+     act(async () => {
+@@ -305,3 +305,3 @@ export default function GroupControl({
+       await call("kamra.api.add_folio_payment", {
+-        folio, mode, amount, kind: "Advance", idempotency_key: depositKey,
++        folio, mode, amount, kind: "Advance", idempotency_key: depositKey, reference: card?.reference?.trim() || undefined,
+         ...cardArgs(mode, card?.network, card?.last4),
+@@ -1140,3 +1140,7 @@ export default function GroupControl({
+                     )}
+-                    <Button disabled={busy || !(Number(deposit.amount) > 0) || !!cardProblem(deposit.mode, deposit.network, deposit.last4)}
++                    {refRequired(deposit.mode) && (
++                      <input aria-label={translate("Reference number (required)")} className={`${inputSm} w-56`} placeholder={translate("Reference number (required)")}
++                        value={deposit.reference ?? ""} onChange={(e) => setDeposit({ ...deposit, reference: e.target.value })} />
++                    )}
++                    <Button disabled={busy || !(Number(deposit.amount) > 0) || !!cardProblem(deposit.mode, deposit.network, deposit.last4) || refProblem(deposit.mode, deposit.reference)}
+                       onClick={() => takeDeposit(Number(deposit.amount), deposit.mode, deposit)}>
+diff --git a/frontend/src/components/RoomStayPanels.tsx b/frontend/src/components/RoomStayPanels.tsx
+index a712e2c..6743978 100644
+--- a/frontend/src/components/RoomStayPanels.tsx
++++ b/frontend/src/components/RoomStayPanels.tsx
+@@ -18,3 +18,3 @@ import type { RoomDetail } from "../lib/rooms"
+ import { CardNetworkPicker } from "./CardNetworkPicker"
+-import { cardArgs, cardProblem, isCard } from "../lib/cardNetwork"
++import { cardArgs, cardProblem, isCard, refProblem, refRequired } from "../lib/cardNetwork"
+ 
+@@ -546,3 +546,3 @@ export function StayBilling({ d, onChanged }: { d: RoomDetail; onChanged: () =>
+           <label className="block text-sm text-zinc-600 sm:col-span-2">
+-            {t("Reference (optional)")}
++            {refRequired(pay.mode) ? t("Reference number (required)") : t("Reference (optional)")}
+             <input
+@@ -556,3 +556,3 @@ export function StayBilling({ d, onChanged }: { d: RoomDetail; onChanged: () =>
+           className="min-h-11 px-4"
+-          disabled={busy || !pay.folio || !(Number(pay.amount) > 0) || !!cardProblem(pay.mode, pay.network, pay.last4)}
++          disabled={busy || !pay.folio || !(Number(pay.amount) > 0) || !!cardProblem(pay.mode, pay.network, pay.last4) || refProblem(pay.mode, pay.reference)}
+           onClick={() =>
+diff --git a/frontend/src/components/SrCheckIn.tsx b/frontend/src/components/SrCheckIn.tsx
+index 8b0bc52..2da145b 100644
+--- a/frontend/src/components/SrCheckIn.tsx
++++ b/frontend/src/components/SrCheckIn.tsx
+@@ -111,2 +111,5 @@ export default function SrCheckIn(props: {
+   const [onPaper, setOnPaper] = useState(false)
++  // SR: Mr / Mrs ... of the main guest; null until the desk changes it
++  const [titlePick, setTitlePick] = useState<string | null>(null)
++  const savedTitle = (flow?.guest as { sr_title?: string } | undefined)?.sr_title ?? ""
+   const [signing, setSigning] = useState(false)
+@@ -172,2 +175,9 @@ export default function SrCheckIn(props: {
+   const detailsOnly = inHouse || !!props.saveOnly
++  // SR: the registration card is signed on screen, signed already (online / earlier) or ticked as signed on paper
++  const paperDone = (flow?.records as { registration_card?: { state?: string } } | undefined)?.registration_card?.state === "done"
++  const signed = !!signature || !!flow?.grc.signed || paperDone || onPaper
++  const signMissing = !detailsOnly && !signed
++  // SR: only the main guest (the booking's name) must have phone and ID; other guests are optional
++  const idMissing = !detailsOnly && !!flow && !details.id_number.trim() && !flow.guest.id_on_file && !flow.guest.id_number
++  const phoneMissing = !detailsOnly && !!flow && !details.phone.trim()
+   const roomMissing = !detailsOnly && !!flow && !chosenRoom && !flow.room.entire_place
+@@ -268,2 +278,3 @@ export default function SrCheckIn(props: {
+       }
++      if (titlePick !== null && titlePick !== savedTitle) await call("sr_customisation.stay_rules.set_title", args({ title: titlePick }))
+       const roomStep = flow.steps.find((s) => s.step_key === "assign_room")
+@@ -381,3 +392,3 @@ export default function SrCheckIn(props: {
+             className={cn("px-6", !error && "ms-auto")}
+-            disabled={busy || !flow || roomMissing || roomNotReady || !!idBad || (!!earlyTo && !early)}
++            disabled={busy || !flow || roomMissing || roomNotReady || !!idBad || idMissing || phoneMissing || signMissing || (!!earlyTo && !early)}
+             onClick={() => (unsaved.length > 0 ? setAskUnsaved(true) : void checkIn())}
+@@ -386,3 +397,9 @@ export default function SrCheckIn(props: {
+               ? t("Saving…")
+-              : detailsOnly
++              : idMissing
++                ? t("Add the main guest's ID first")
++                : phoneMissing
++                ? t("Add the main guest's phone first")
++                : signMissing
++                ? t("Guest must sign first")
++                : detailsOnly
+                 ? t("Save details")
+@@ -479,4 +496,10 @@ export default function SrCheckIn(props: {
+                 )}
+-                <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+-                  <Field label="Phone"><input className={inputCls} type="tel" value={details.phone} onChange={(e) => set("phone", e.target.value)} /></Field>
++                <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
++                  <Field label="Title">
++                    <select className={inputCls} value={titlePick ?? savedTitle} onChange={(e) => setTitlePick(e.target.value)}>
++                      <option value=""></option>
++                      {["Mr", "Mrs", "Ms", "Miss", "Master", "Dr", "Prof", "Capt", "Col", "Rev"].map((x) => <option key={x} value={x}>{x}</option>)}
++                    </select>
++                  </Field>
++                  <Field className="md:col-span-2" label="Phone"><input className={inputCls} type="tel" value={details.phone} onChange={(e) => set("phone", e.target.value)} /></Field>
+                   <Field label="Email"><input className={inputCls} type="email" value={details.email} onChange={(e) => set("email", e.target.value)} /></Field>
+@@ -493,3 +516,3 @@ export default function SrCheckIn(props: {
+                   </Field>
+-                  <div className="col-span-2 self-end">
++                  <div className="col-span-2 self-end md:col-span-3">
+                     <IdDocumentField
+@@ -652,4 +675,4 @@ export default function SrCheckIn(props: {
+                   <label className="flex items-center gap-1.5 text-sm">
+-                    <input type="checkbox" checked={onPaper} onChange={(e) => setOnPaper(e.target.checked)} />
+-                    {t("Signed on paper")}
++                    <input type="checkbox" checked={signed} disabled={!!signature || !!flow?.grc.signed || paperDone} onChange={(e) => setOnPaper(e.target.checked)} />
++                    {t("Guest has signed")}
+                   </label>
+diff --git a/frontend/src/components/SrGroupCheckIn.tsx b/frontend/src/components/SrGroupCheckIn.tsx
+index c9b8c48..901274d 100644
+--- a/frontend/src/components/SrGroupCheckIn.tsx
++++ b/frontend/src/components/SrGroupCheckIn.tsx
+@@ -16,2 +16,4 @@ interface Row {
+   id_ok: boolean
++  problem?: string | null
++  has_id?: boolean
+   payer: string | null
+@@ -96,3 +98,3 @@ export default function SrGroupCheckIn({ group, groupName, onClose, onDone }: {
+               {!error && !notice && rows && ready.length < rows.length && (
+-                <p className="text-amber-800">{t("Rooms without an ID stay waiting. Add an ID to make them ready.")}</p>
++                <p className="text-amber-800">{t("Rooms that are not ready stay waiting. The main guest needs name, phone and ID, and the registration card must be signed.")}</p>
+               )}
+@@ -124,3 +126,3 @@ export default function SrGroupCheckIn({ group, groupName, onClose, onDone }: {
+                     <td className="pe-3">
+-                      {r.id_ok
++                      {(r.has_id ?? r.id_ok)
+                         ? <span className="inline-flex items-center gap-1 text-emerald-700"><Check className="size-4" aria-hidden />{t("On file")}</span>
+@@ -136,5 +138,5 @@ export default function SrGroupCheckIn({ group, groupName, onClose, onDone }: {
+                     <td className="pe-3">
+-                      <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium",
++                      <span title={r.problem ?? undefined} className={cn("rounded-full px-2 py-0.5 text-xs font-medium",
+                         r.id_ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700")}>
+-                        {r.id_ok ? t("Ready") : t("ID needed")}
++                        {r.id_ok ? t("Ready") : t("Not ready")}
+                       </span>
+@@ -143,3 +145,3 @@ export default function SrGroupCheckIn({ group, groupName, onClose, onDone }: {
+                       <Button variant="outline" className="px-2 py-1 text-xs" onClick={() => setDetails(r.reservation)}>
+-                        {r.id_ok ? t("Details") : t("Add ID")}
++                        {r.id_ok ? t("Details") : t("Complete")}
+                       </Button>
+diff --git a/frontend/src/lib/cardNetwork.ts b/frontend/src/lib/cardNetwork.ts
+index 2269d67..ff30349 100644
+--- a/frontend/src/lib/cardNetwork.ts
++++ b/frontend/src/lib/cardNetwork.ts
+@@ -48 +48,7 @@ export function cardArgs(mode: string, network?: string, last4?: string): { card
+ }
++
++// SR: a card, UPI, QR or bank transfer payment carries its slip / transaction number (the server checks it too).
++const REF_MODES = /^(card|upi|qris|bank transfer)$/i
++export const refRequired = (mode: string) => REF_MODES.test(mode.trim())
++export const refProblem = (mode: string, reference?: string, kind?: string): boolean =>
++  kind !== "Refund" && refRequired(mode) && (reference ?? "").replace(/\W/g, "").length < 4
+diff --git a/frontend/src/screens/CRS.tsx b/frontend/src/screens/CRS.tsx
+index f7047a0..bfee173 100644
+--- a/frontend/src/screens/CRS.tsx
++++ b/frontend/src/screens/CRS.tsx
+@@ -15,2 +15,3 @@ import { useCashierAuth } from "../lib/cashierAuth"
+ import { shiftDate } from "../lib/stay"
++import { refProblem, refRequired } from "../lib/cardNetwork"
+ 
+@@ -510,3 +511,3 @@ function TripSheet({ name, onClose, onChanged }: { name: string; onClose: () =>
+   const { ensureUnlocked } = useCashierAuth()
+-  const [adv, setAdv] = useState<{ amount: string; mode: string; plan: AdvancePlan | null; key: string } | null>(null)
++  const [adv, setAdv] = useState<{ amount: string; mode: string; plan: AdvancePlan | null; key: string; reference?: string } | null>(null)
+ 
+@@ -538,3 +539,3 @@ function TripSheet({ name, onClose, onChanged }: { name: string; onClose: () =>
+         itinerary: name, ...(amount ? { amount: Number(amount) } : {}) })
+-      setAdv({ amount: amount ?? String(plan.amount), mode: adv?.mode ?? loc.payment_modes[0] ?? "Cash", plan,
++      setAdv({ amount: amount ?? String(plan.amount), mode: adv?.mode ?? loc.payment_modes[0] ?? "Cash", plan, reference: adv?.reference,
+         // one key per "Take advance": a retry after a lost response replays
+@@ -554,3 +555,3 @@ function TripSheet({ name, onClose, onChanged }: { name: string; onClose: () =>
+       setD(await call<Itinerary>("kamra.crs.record_trip_advance", {
+-        itinerary: name, amount: adv.plan.amount, mode: adv.mode, idempotency_key: adv.key }))
++        itinerary: name, amount: adv.plan.amount, mode: adv.mode, reference: adv.reference?.trim() || undefined, idempotency_key: adv.key }))
+       setAdv(null)
+@@ -642,2 +643,6 @@ function TripSheet({ name, onClose, onChanged }: { name: string; onClose: () =>
+                 </select>
++                {refRequired(adv.mode) && (
++                  <input className={inputCls} aria-label={t("Reference number (required)")} placeholder={t("Reference number (required)")}
++                    value={adv.reference ?? ""} onChange={(e) => setAdv({ ...adv, reference: e.target.value })} />
++                )}
+                 <Button variant="outline" onClick={() => planAdvance(adv.amount)}>{t("Show split")}</Button>
+@@ -660,3 +665,3 @@ function TripSheet({ name, onClose, onChanged }: { name: string; onClose: () =>
+                 <Button variant="outline" onClick={() => setAdv(null)}>{t("Close")}</Button>
+-                <Button disabled={busy || !adv.plan || Number(adv.amount) !== adv.plan.amount} onClick={takeAdvance}>
++                <Button disabled={busy || !adv.plan || Number(adv.amount) !== adv.plan.amount || refProblem(adv.mode, adv.reference)} onClick={takeAdvance}>
+                   {adv.plan ? t("Take {amount}", { amount: amt(adv.plan.amount, moneyOf(adv.plan), mixed) }) : t("Take advance")}
+diff --git a/frontend/src/screens/FolioView.tsx b/frontend/src/screens/FolioView.tsx
+index c569276..11cc8b9 100644
+--- a/frontend/src/screens/FolioView.tsx
++++ b/frontend/src/screens/FolioView.tsx
+@@ -28,3 +28,3 @@ import { CardNetworkPicker } from "../components/CardNetworkPicker"
+ import SrGroupBill from "../components/SrGroupBill"
+-import { cardArgs, cardProblem, isCard } from "../lib/cardNetwork"
++import { cardArgs, cardProblem, isCard, refProblem, refRequired } from "../lib/cardNetwork"
+ 
+@@ -1859,3 +1859,3 @@ export default function FolioView() {
+                 className={`${inputCls} flex-1`}
+-                placeholder={t("Reference (optional)")}
++                placeholder={refRequired(payment.mode) && payment.kind !== "Refund" ? t("Reference number (required)") : t("Reference (optional)")}
+                 value={payment.reference}
+@@ -1873,3 +1873,3 @@ export default function FolioView() {
+               <Button
+-                disabled={busy || !payment.amount || !!cardProblem(payment.mode, payment.network, payment.last4)}
++                disabled={busy || !payment.amount || !!cardProblem(payment.mode, payment.network, payment.last4) || refProblem(payment.mode, payment.reference, payment.kind)}
+                 onClick={() =>
+diff --git a/frontend/src/screens/ReservationDetail.tsx b/frontend/src/screens/ReservationDetail.tsx
+index db14256..3b64fc3 100644
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -648,3 +648,3 @@ export default function ReservationDetail({
+             <dl className="grid grid-cols-2 gap-x-2 gap-y-1.5">
+-              <Field label={translate("Name")} value={d.guest.full_name} />
++              <Field label={translate("Name")} value={[(d.guest as { sr_title?: string }).sr_title, d.guest.full_name].filter(Boolean).join(" ")} />
+               <Field label={translate("Phone")} value={d.guest.phone} />

@@ -116,6 +116,8 @@ def folio_invoice(folio: str):
 		split_heads(data)
 		res_name = (data.get("stay") or {}).get("reservation")
 		if res_name:
+			from sr_customisation.stay_rules import title_of
+			data.setdefault("guest", {})["sr_title"] = title_of(frappe.db.get_value("Reservation", res_name, "guest"))
 			from sr_customisation.invoice_address import buyer
 			data["sr_buyer"] = buyer(res_name)
 		if data["folio"].get("status") == "Closed":

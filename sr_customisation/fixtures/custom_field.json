@@ -447,5 +447,16 @@
   "default": "0",
   "insert_after": "children",
   "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Guest-sr_title",
+  "dt": "Guest",
+  "fieldname": "sr_title",
+  "fieldtype": "Select",
+  "label": "Title",
+  "options": "\nMr\nMrs\nMs\nMiss\nMaster\nDr\nProf\nCapt\nCol\nRev",
+  "insert_after": "last_name",
+  "module": "SR Customisation"
  }
 ]

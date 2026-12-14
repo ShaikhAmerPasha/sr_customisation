@@ -306,6 +306,9 @@ override_whitelisted_methods = {
 	"kamra.api.checkout_context": "sr_customisation.folio_view.checkout_context",
 	# a group is checked in room by room, and only rooms with an ID
 	"kamra.api.group_check_in": "sr_customisation.group_checkin.group_check_in",
+	# the guest's title rides along on the reservation page and the check-in sheet
+	"kamra.api.reservation_detail": "sr_customisation.stay_rules.reservation_detail",
+	"kamra.checkin.checkin_flow": "sr_customisation.stay_rules.checkin_flow",
 	"kamra.laundry.collect_laundry": "sr_customisation.comp_report.collect_laundry",
 	# a closed business day stays closed
 	"kamra.api.cancel_invoice": "sr_customisation.day_lock.cancel_invoice",

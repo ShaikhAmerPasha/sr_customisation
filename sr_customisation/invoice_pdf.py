@@ -50,6 +50,7 @@ def _html(d: dict) -> str:
 	"""The invoice in the same design as Kamra's Billing page print: header, guest and stay block, lines with CGST and
 	SGST columns, summary, tax summary, totals, payments, footer. Lines come from folio_view.folio_invoice, so the PDF,
 	the screen and the print show the same lines (Food and Soft drinks & beverages apart, no meal price)."""
+	from sr_customisation.stay_rules import titled
 	p, doc, stay, guest = d["property"], d["document"], d.get("stay") or {}, d.get("guest") or {}
 	bill_to = d.get("bill_to") or {}
 	tax_label = p.get("tax_label") or "GST"
@@ -96,9 +97,9 @@ def _html(d: dict) -> str:
 	if buyer.get("kind") == "Company":
 		gst = ("<br><span class=mut>GSTIN: " + h(buyer["gstin"]) + "</span>") if buyer.get("gstin") else ""
 		bill_rows = (f'<tr><td class=mut style="width:70px;padding:2px 0">Bill to</td><td {cell}><b>{h(buyer.get("name") or "")}</b>{addr}{gst}</td></tr>'
-		             f'<tr><td class=mut {cell}>Guest</td><td {cell}><b>{h(guest.get("name") or f.get("guest_name") or "")}</b></td></tr>')
+		             f'<tr><td class=mut {cell}>Guest</td><td {cell}><b>{h(titled(guest.get("name") or f.get("guest_name") or "", guest.get("sr_title")))}</b></td></tr>')
 	else:
-		bill_rows = f'<tr><td class=mut style="width:70px;padding:2px 0">Guest</td><td {cell}><b>{h(name)}</b>{addr}</td></tr>'
+		bill_rows = f'<tr><td class=mut style="width:70px;padding:2px 0">Guest</td><td {cell}><b>{h(titled(name, guest.get("sr_title") if name == (guest.get("name") or f.get("guest_name")) else None))}</b>{addr}</td></tr>'
 	right = [("Room", f"{room_no} · {_code(stay.get('room_type'))}"),
 	         ("Pax / plan", f"{stay.get('pax') or ''} · {_code(stay.get('meal_plan'))}"),
 	         ("Nationality", guest.get("nationality") or "")]

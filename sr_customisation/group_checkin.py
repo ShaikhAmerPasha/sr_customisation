@@ -1,7 +1,7 @@
-"""Group check-in with the ID rule: a room is checked in only when at least one guest in it has an ID.
+"""Group check-in with the front-desk rule: a room is checked in only when its main guest has name, phone and ID and the card is signed.
 
 Kamra's own group check-in checks every waiting room in at once and leaves the IDs to "finish later". Here a room
-with no ID is skipped, with the reason shown, and stays Confirmed. Nothing else changes: the same call checks the
+that is not ready is skipped, with the reason shown, and stays Confirmed. Nothing else changes: the same call checks the
 ready rooms in. `group_check_in` replaces Kamra's call of the same name, so every button that checks a group in
 follows the rule. `group_rooms` feeds the group check-in screen.
 """
@@ -13,18 +13,12 @@ import kamra.api as kamra_api
 from kamra.authz import require_perm
 from kamra.business_date import get_business_date
 
-NEEDS_ID = "ID needed: add at least one guest's ID for this room"
+from sr_customisation.stay_rules import card_signed, check_in_problem, main_guest_has_id
 
 
 def id_ok(reservation: str) -> bool:
-	"""At least one guest in the room has an ID: the main guest's number or photo, or an occupant's."""
-	res = frappe.get_doc("Reservation", reservation)
-	guest = frappe.get_doc("Guest", res.guest) if res.guest else None
-	if guest and (guest.get("id_number") or guest.get("id_file")):
-		return True
-	if res.get("id_document"):
-		return True
-	return any(o.id_number or o.get("id_file") for o in (res.get("occupants") or []))
+	"""The room can check in: the main guest has name, phone and ID, and the registration card is signed."""
+	return not check_in_problem(reservation)
 
 
 def _arrivals(group_booking: str, reservations=None) -> list[dict]:
@@ -51,8 +45,8 @@ def group_check_in(group_booking: str, reservations=None, **kw):
 		out = {"checked_in": [], "skipped": [], "to_finish": 0, "results": [],
 		       "business_date": str(get_business_date(frappe.db.get_value("Group Booking", group_booking, "property")))}
 	for a in blocked:
-		out["skipped"].append({"reservation": a.name, "guest_name": a.guest_name, "reason": _(NEEDS_ID)})
-		out["results"].append({"reservation": a.name, "skipped": _(NEEDS_ID)})
+		out["skipped"].append({"reservation": a.name, "guest_name": a.guest_name, "reason": check_in_problem(a.name)})
+		out["results"].append({"reservation": a.name, "skipped": check_in_problem(a.name)})
 	return out
 
 
@@ -75,8 +69,8 @@ def group_rooms(group_booking: str):
 		rows.append({
 			"reservation": a.name, "guest_name": a.guest_name, "room": a.room,
 			"room_number": frappe.db.get_value("Room", a.room, "room_number") if a.room else None,
-			"id_ok": id_ok(a.name), "payer": bill.get("payer"), "payer_options": options,
-			"card_signed": bool(((f or {}).get("grc") or {}).get("signed")),
+			"id_ok": id_ok(a.name), "problem": check_in_problem(a.name), "has_id": main_guest_has_id(a.name), "payer": bill.get("payer"), "payer_options": options,
+			"card_signed": card_signed(a.name),
 			"pending": len((f or {}).get("pending_backfill") or []),
 		})
 	return rows
