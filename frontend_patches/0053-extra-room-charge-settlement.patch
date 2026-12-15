@@ -1,0 +1,220 @@
+diff --git a/frontend/src/components/CheckOutDialog.tsx b/frontend/src/components/CheckOutDialog.tsx
+index 2a1be5d..e95f8ea 100644
+--- a/frontend/src/components/CheckOutDialog.tsx
++++ b/frontend/src/components/CheckOutDialog.tsx
+@@ -1 +1,2 @@
++import SrSettlement from "./SrSettlement"
+ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+@@ -1569,2 +1570,3 @@ export default function CheckOutDialog(props: {
+               )}
++              {checkedOut && <SrSettlement reservation={r.name} />}
+               {creditWarnings.length > 0 && (
+diff --git a/frontend/src/components/PostRoomCharge.tsx b/frontend/src/components/PostRoomCharge.tsx
+index 6fed94b..8ca22e4 100644
+--- a/frontend/src/components/PostRoomCharge.tsx
++++ b/frontend/src/components/PostRoomCharge.tsx
+@@ -1,3 +1,4 @@
+-import { useState } from "react"
+-import { Receipt } from "lucide-react"
++import { useEffect, useState } from "react"
++import { Receipt, PlusCircle } from "lucide-react"
++import { useCashierAuth } from "../lib/cashierAuth"
+ import { call } from "../lib/api"
+@@ -35,4 +36,102 @@ export default function PostRoomCharge(props: { reservation: string; disabled?:
+ 
++  // SR: an extra room charge, after the nights are already posted: more nights at the stay's rate, or a set amount
++  const { ensureUnlocked, status: pinStatus } = useCashierAuth()
++  type Info = { complimentary: boolean; nightly_rate: number; gst_rate: number; stay_nights: number; posted_nights: number; lines: { date: string; description: string; amount: number; extra: boolean }[] }
++  const [extra, setExtra] = useState(false)
++  const [info, setInfo] = useState<Info | null>(null)
++  const [kind, setKind] = useState<"night" | "amount">("night")
++  const [nights, setNights] = useState("1")
++  const [amount, setAmount] = useState("")
++  const [reason, setReason] = useState("")
++  const [done, setDone] = useState<string | null>(null)
++  useEffect(() => {
++    if (!extra) return
++    call<Info>("sr_customisation.extra_room_charge.extra_room_charge_info", { reservation: props.reservation }).then(setInfo).catch((e) => setMsg({ ok: false, text: serverError(e) }))
++  }, [extra, props.reservation, done])
++  const nightsN = Math.floor(Number(nights))
++  const amountN = Number(amount)
++  const total = kind === "night" ? (info?.nightly_rate ?? 0) * (nightsN || 0) : amountN || 0
++  const badInput = kind === "night" ? !(nightsN >= 1 && nightsN <= 30) || (info?.nightly_rate ?? 0) <= 0 : !(amountN > 0)
++  const cantPost = busy || badInput || reason.trim().length < 5 || !!info?.complimentary
++
++  async function postExtra() {
++    setBusy(true)
++    setMsg(null)
++    try {
++      if (pinStatus?.required) await ensureUnlocked()
++      const r = await call<{ amount: number; balance: number }>("sr_customisation.extra_room_charge.post_extra_room_charge", {
++        reservation: props.reservation, kind, reason: reason.trim(),
++        ...(kind === "night" ? { nights: nightsN } : { amount: amountN }),
++      })
++      setDone(t("Extra room charge {amount} + tax is on the folio. Balance {balance}.", { amount: fmtMoney(r.amount), balance: fmtMoney(r.balance) }))
++      setReason("")
++      setAmount("")
++      setNights("1")
++      props.onDone()
++    } catch (e) {
++      setMsg({ ok: false, text: serverError(e) })
++    } finally {
++      setBusy(false)
++    }
++  }
++  const boxCls = "rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm"
++
+   return (
+     <>
++      {!extra && (
++        <Button variant="outline" disabled={busy || props.disabled} onClick={() => { setExtra(true); setDone(null); setMsg(null) }}
++          title={t("Charge more nights or a set amount to the room, after the nights are already posted")}>
++          <PlusCircle className="size-4" />{t("Post extra room charge")}
++        </Button>
++      )}
++      {extra && (
++        <div className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-sm" role="group" aria-label={t("Extra room charge")}>
++          <div className="mb-2 font-semibold text-zinc-800">{t("Extra room charge")}</div>
++          {info && (
++            <p className="mb-2 text-xs text-zinc-600">
++              {t("Room nights posted: {posted} of {stay}. Nightly rate {rate} + {gst}% tax.", { posted: String(info.posted_nights), stay: String(info.stay_nights), rate: fmtMoney(info.nightly_rate), gst: String(info.gst_rate) })}
++            </p>
++          )}
++          {info && info.lines.some((l) => l.extra) && (
++            <ul className="mb-2 space-y-0.5 text-xs text-zinc-600">
++              {info.lines.filter((l) => l.extra).map((l, i) => (
++                <li key={i}>{l.date} · {l.description} · {fmtMoney(l.amount)}</li>
++              ))}
++            </ul>
++          )}
++          {info?.complimentary ? (
++            <p className="text-xs font-medium text-amber-700">{t("This room is complimentary. Post the charge as a different charge type if the guest must pay.")}</p>
++          ) : (
++            <div className="flex flex-wrap items-end gap-2">
++              <div role="radiogroup" aria-label={t("Type")} className="flex rounded-md border border-zinc-200 bg-white p-0.5 text-xs">
++                {(["night", "amount"] as const).map((k) => (
++                  <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
++                    className={"rounded px-2 py-1 font-medium " + (kind === k ? "bg-zinc-100 text-zinc-900" : "text-zinc-500")}>
++                    {k === "night" ? t("Extra night") : t("Custom amount")}
++                  </button>
++                ))}
++              </div>
++              {kind === "night" ? (
++                <label className="text-xs text-zinc-600">{t("Nights")}
++                  <input type="number" min={1} max={30} className={boxCls + " ml-1 w-16"} value={nights} onChange={(e) => setNights(e.target.value)} />
++                </label>
++              ) : (
++                <label className="text-xs text-zinc-600">{t("Amount before tax")}
++                  <input type="number" min={0} step="0.01" className={boxCls + " ml-1 w-28"} value={amount} onChange={(e) => setAmount(e.target.value)} />
++                </label>
++              )}
++              <label className="min-w-[14rem] flex-1 text-xs text-zinc-600">{t("Reason (required)")}
++                <input className={boxCls + " mt-0.5 block w-full"} value={reason} maxLength={100} onChange={(e) => setReason(e.target.value)} />
++              </label>
++              <Button disabled={cantPost} onClick={() => void postExtra()}>
++                {total > 0 ? t("Post {amount} + tax", { amount: fmtMoney(total) }) : t("Post")}
++              </Button>
++            </div>
++          )}
++          <div className="mt-2 flex items-center gap-3">
++            {done && <p role="status" className="text-xs text-emerald-800">{done}</p>}
++            <Button variant="ghost" onClick={() => setExtra(false)}>{t("Close")}</Button>
++          </div>
++        </div>
++      )}
+       {!msg?.ok && !confirming && (
+diff --git a/frontend/src/components/SrSettlement.tsx b/frontend/src/components/SrSettlement.tsx
+new file mode 100644
+index 0000000..2d3f008
+--- /dev/null
++++ b/frontend/src/components/SrSettlement.tsx
+@@ -0,0 +1,77 @@
++import { useEffect, useState } from "react"
++import { Wallet } from "lucide-react"
++import { call } from "../lib/api"
++import { fmtMoney } from "../lib/money"
++import { t as translate, useUILanguage } from "../lib/i18n"
++
++interface Summary {
++  state: string
++  balance: number
++  total_billed: number
++  company: string | null
++  company_billed: number
++  company_credit: number
++  channel: string | null
++  ota_ref: string | null
++  ota_prepaid: number
++  by_mode: { mode: string; amount: number }[]
++  payments: { posting_date: string; payment_kind: string; mode: string; amount: number; reference: string | null; card_network: string | null; card_last4: string | null }[]
++}
++
++const TONE: Record<string, string> = {
++  Settled: "bg-emerald-100 text-emerald-800",
++  "Balance due": "bg-rose-100 text-rose-800",
++  "Credit on account": "bg-amber-100 text-amber-800",
++}
++
++/** SR: how the bill was paid, once the guest has checked out: each way of paying with its reference, what went to
++ *  the company or the booking channel, and whether anything is left. Read only. */
++export default function SrSettlement({ reservation }: { reservation: string }) {
++  useUILanguage()
++  const [s, setS] = useState<Summary | null>(null)
++  useEffect(() => {
++    call<Summary>("sr_customisation.settlement.settlement_summary", { reservation }).then(setS).catch(() => setS(null))
++  }, [reservation])
++  if (!s) return null
++  // the Company Credit payment settles the same money the company folio holds, so the two are not added
++  const toCompany = s.company_billed > 0 ? s.company_billed : s.company_credit
++  return (
++    <section className="rounded-xl border border-zinc-200 bg-white p-3" aria-label={translate("How the bill was paid")}>
++      <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-zinc-700">
++        <Wallet className="size-4 text-zinc-400" aria-hidden />
++        {translate("How the bill was paid")}
++        <span className={"ms-auto rounded-full px-2 py-0.5 text-xs font-medium " + (TONE[s.state] ?? "bg-zinc-100 text-zinc-700")}>{translate(s.state)}</span>
++      </div>
++      <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm sm:grid-cols-4">
++        <div><dt className="text-[11px] text-zinc-500">{translate("Bill total")}</dt><dd>{fmtMoney(s.total_billed)}</dd></div>
++        {s.by_mode.map((m) => (
++          <div key={m.mode}><dt className="text-[11px] text-zinc-500">{translate(m.mode)}</dt><dd>{fmtMoney(m.amount)}</dd></div>
++        ))}
++        {toCompany > 0 && (
++          <div><dt className="text-[11px] text-zinc-500">{translate("Billed to company")}{s.company ? ` · ${s.company}` : ""}</dt><dd>{fmtMoney(toCompany)}</dd></div>
++        )}
++        {s.ota_prepaid > 0 && (
++          <div><dt className="text-[11px] text-zinc-500">{translate("Paid to the channel")}{s.channel ? ` · ${s.channel}` : ""}</dt><dd>{fmtMoney(s.ota_prepaid)}</dd></div>
++        )}
++        {Math.abs(s.balance) > 0.5 && (
++          <div><dt className="text-[11px] text-zinc-500">{s.balance > 0 ? translate("Still to pay") : translate("Owed to the guest")}</dt><dd className="font-semibold">{fmtMoney(Math.abs(s.balance))}</dd></div>
++        )}
++      </dl>
++      {s.payments.length > 0 && (
++        <table className="mt-2 w-full text-left text-xs text-zinc-600">
++          <thead><tr className="text-[11px] text-zinc-400"><th className="py-0.5 font-medium">{translate("Date")}</th><th className="font-medium">{translate("Way")}</th><th className="font-medium">{translate("Reference")}</th><th className="text-right font-medium">{translate("Amount")}</th></tr></thead>
++          <tbody>
++            {s.payments.map((p, i) => (
++              <tr key={i} className="border-t border-zinc-100">
++                <td className="py-0.5">{p.posting_date}</td>
++                <td>{translate(p.mode)}{p.payment_kind !== "Payment" ? ` · ${translate(p.payment_kind)}` : ""}{p.card_network ? ` · ${p.card_network}${p.card_last4 ? " ··" + p.card_last4 : ""}` : ""}</td>
++                <td>{p.reference && !/^(deposit|trip|security-deposit):/.test(p.reference) ? p.reference : "-"}</td>
++                <td className="text-right">{fmtMoney(p.amount)}</td>
++              </tr>
++            ))}
++          </tbody>
++        </table>
++      )}
++    </section>
++  )
++}
+diff --git a/frontend/src/screens/ReservationDetail.tsx b/frontend/src/screens/ReservationDetail.tsx
+index 3b64fc3..9a521ad 100644
+--- a/frontend/src/screens/ReservationDetail.tsx
++++ b/frontend/src/screens/ReservationDetail.tsx
+@@ -51,2 +51,3 @@ import StayRates from "../components/StayRates"
+ import SrBookingNotes from "../components/SrBookingNotes"
++import SrSettlement from "../components/SrSettlement"
+ import SrInvoices from "../components/SrInvoices"
+@@ -333,2 +334,3 @@ export default function ReservationDetail({
+       {d.status === "Checked Out" && <SrInvoices reservation={name} />}
++      {d.status === "Checked Out" && <SrSettlement reservation={name} />}
+       <div className="flex flex-wrap items-center gap-2">

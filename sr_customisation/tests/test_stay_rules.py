@@ -139,3 +139,38 @@ class TestCompPlan(unittest.TestCase):
 		for bad in (None, "", "Free All"):
 			with self.assertRaises(frappe.ValidationError):
 				_comp_plan({"property": "P"}, {"sr_comp_plan": bad})
+
+
+class TestExtraRoomNight(unittest.TestCase):
+	def test_night_is_kept_inside_the_stay(self):
+		from types import SimpleNamespace as NS
+		from frappe.utils import getdate
+		from sr_customisation.extra_room_charge import _stay_night
+		res = NS(check_in_date="2026-12-10", check_out_date="2026-12-12")
+		self.assertEqual(_stay_night(res, "2026-12-01"), getdate("2026-12-10"))
+		self.assertEqual(_stay_night(res, "2026-12-11"), getdate("2026-12-11"))
+		self.assertEqual(_stay_night(res, "2026-12-30"), getdate("2026-12-11"))
+
+
+class TestExtraRoomLevy(unittest.TestCase):
+	def _res(self):
+		from types import SimpleNamespace as NS
+		return NS(property="P", levy_exempt=0, adults=2, room_type="T", get=lambda k, d=None: 0 if k == "levy_exempt" else d,
+		          billable_children=lambda: 0, levy_free_children=lambda: 0)
+
+	def test_percent_levy_follows_the_amount(self):
+		from sr_customisation.extra_room_charge import _levy
+		prop = {"room_levy_label": "City tax", "room_levy_percent": 2, "room_levy_basis": "Percent of room rate"}
+		with mock.patch("frappe.get_cached_doc", return_value=mock.Mock(get=lambda k, d=None: prop.get(k, d))), \
+		     mock.patch("kamra.pricing.levy_digits", return_value=2):
+			self.assertEqual(_levy(self._res(), 5000, 2, 5), (100.0, "City tax 2%", 5))
+			self.assertEqual(_levy(self._res(), 1000, 0, 5)[0], 20.0)
+
+	def test_fixed_levy_is_per_night_only(self):
+		from sr_customisation.extra_room_charge import _levy
+		prop = {"room_levy_label": "City tax", "room_levy_basis": "Per night", "room_levy_taxable": 0}
+		with mock.patch("frappe.get_cached_doc", return_value=mock.Mock(get=lambda k, d=None: prop.get(k, d))), \
+		     mock.patch("kamra.pricing.fixed_levy_night", return_value=100):
+			self.assertEqual(_levy(self._res(), 5000, 2, 5)[0], 200.0)
+			self.assertEqual(_levy(self._res(), 5000, 2, 5)[2], 0)
+			self.assertIsNone(_levy(self._res(), 1000, 0, 5))
