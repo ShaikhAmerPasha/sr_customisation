@@ -29,6 +29,7 @@ def apply(*_args, **_kwargs):
 		_patch_stay_rules()
 		_patch_pos_waive()
 		_patch_health()
+		_patch_books_split()
 		_done = True  # only after both patches are in; a failed import is retried on the next request
 
 
@@ -44,6 +45,24 @@ def guard_status() -> list[str]:
 		                  ("api", "post_allowance"), ("api", "post_discount"))
 		if not getattr(getattr(importlib.import_module(f"kamra.{mod}"), name, None), "_sr_waive", False)
 	]
+
+
+def _patch_books_split():
+	"""Optional `Pay <mode>` lines in the ERPNext account map (see books_split.py). Off until a line exists."""
+	from kamra import erpnext_bridge as bridge
+	from sr_customisation import books_split
+
+	if getattr(bridge.journal_lines, "_sr_split", False):
+		return
+	original = bridge.journal_lines
+
+	def journal_lines(rows, accounts):
+		return original(books_split.remap(rows, accounts), accounts)
+
+	journal_lines._sr_split = True
+	bridge._sr_day_rows_orig = bridge._day_rows
+	bridge._day_rows = books_split.day_rows
+	bridge.journal_lines = journal_lines
 
 
 def _waivers_check() -> dict:
