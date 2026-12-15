@@ -60,6 +60,24 @@ def _patch_books_split():
 		return original(books_split.remap(rows, accounts), accounts)
 
 	journal_lines._sr_split = True
+
+	# the preview also says which accounts ERPNext would refuse, before the night audit tries and fails
+	import functools
+
+	import frappe
+
+	preview = bridge.preview_daily_journal
+	if not getattr(preview, "_sr_split", False):
+		@frappe.whitelist()
+		@functools.wraps(preview)
+		def preview_daily_journal(*a, **kw):
+			out = preview(*a, **kw)
+			out["problems"] = books_split.account_problems([ln["account"] for ln in out.get("lines", [])])
+			return out
+
+		preview_daily_journal._sr_split = True
+		preview_daily_journal._sr = getattr(preview, "_sr", False)
+		bridge.preview_daily_journal = preview_daily_journal
 	bridge._sr_day_rows_orig = bridge._day_rows
 	bridge._day_rows = books_split.day_rows
 	bridge.journal_lines = journal_lines

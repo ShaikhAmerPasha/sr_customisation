@@ -29,25 +29,25 @@ class TestPaySplit(unittest.TestCase):
 		self.assertEqual(got, {"Front Desk Cash - SR": 3000.0, "Guest Ledger - SR": -3000.0})
 
 	def test_pay_lines_split_by_mode_and_still_balance(self):
-		acc = {**BASE, "Pay Card": "HDFC - SR", "Pay UPI": "HDFC - SR", "Pay OTA Prepaid": "OTA Receivable - SR"}
+		acc = {**BASE, "Receipt Card": "HDFC - SR", "Receipt UPI": "HDFC - SR", "Receipt OTA Prepaid": "OTA Receivable - SR"}
 		rows = [_pay("Card"), _pay("UPI", 500.0), _pay("Cash", 200.0), _pay("OTA Prepaid", 300.0)]
 		self.assertEqual(self._lines(rows, acc), {"HDFC - SR": 1500.0, "OTA Receivable - SR": 300.0,
 		                                          "Front Desk Cash - SR": 200.0, "Guest Ledger - SR": -2000.0})
 
 	def test_company_credit_is_never_split(self):
-		"""Kamra books it to AR itself (AR debit + cash credit); a Pay line must not add a second City Ledger entry."""
-		acc = {**BASE, "AR": "City Ledger - SR", "Pay Company Credit": "City Ledger - SR"}
+		"""Kamra books it to AR itself (AR debit + cash credit); a Receipt line must not add a second City Ledger entry."""
+		acc = {**BASE, "AR": "City Ledger - SR", "Receipt Company Credit": "City Ledger - SR"}
 		ar = {"ledger": "AR", "transaction_code": "9001", "debit": 700.0, "credit": 0.0, "gl_code": None, "charge_total": None,
 		      "charge_tax": None, "pay_mode": None, "pay_gl": None}
 		self.assertEqual(self._lines([_pay("Company Credit", 700.0), ar], acc), {"City Ledger - SR": 700.0, "Guest Ledger - SR": -700.0})
 
 	def test_refund_follows_its_mode(self):
-		acc = {**BASE, "Pay UPI": "HDFC - SR"}
+		acc = {**BASE, "Receipt UPI": "HDFC - SR"}
 		row = {**_pay("UPI", 0.0), "debit": 40.0}
 		self.assertEqual(self._lines([_pay("UPI", 100.0), row], acc), {"HDFC - SR": 60.0, "Guest Ledger - SR": -60.0})
 
 	def test_payment_gl_code_wins_and_input_not_changed(self):
-		acc = {**BASE, "Pay Card": "HDFC - SR"}
+		acc = {**BASE, "Receipt Card": "HDFC - SR"}
 		r = {**_pay("Card"), "pay_gl": "X"}
 		self.assertEqual(books_split.remap([r], acc)[0]["transaction_code"], "9001")
 		r2 = _pay("Card")
@@ -68,3 +68,14 @@ class TestPaySplit(unittest.TestCase):
 		self.assertEqual(len(theirs), len(mine))
 		for t, m in zip(theirs, mine):
 			self.assertEqual(t, {k: m[k] for k in t})
+
+
+class TestAccountProblems(unittest.TestCase):
+	def test_missing_and_receivable_accounts_are_named(self):
+		from unittest import mock
+		rows = {"Gone": None, "Recv": frappe._dict(disabled=0, is_group=0, account_type="Receivable"),
+		        "Grp": frappe._dict(disabled=0, is_group=1, account_type=""), "Ok": frappe._dict(disabled=0, is_group=0, account_type="Bank")}
+		with mock.patch("frappe.db.get_value", side_effect=lambda dt, a, f, as_dict=False: rows[a]):
+			got = books_split.account_problems(["Gone", "Recv", "Grp", "Ok"])
+		self.assertEqual(len(got), 3)
+		self.assertTrue(got[0].startswith("Gone") and "Receivable" in got[1] and got[2].startswith("Grp"))
