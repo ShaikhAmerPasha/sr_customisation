@@ -1,0 +1,38 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-15 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["property", "business_date", "meal", "reservation", "room", "guest_name", "covers", "came", "ticked_by", "ticked_on", "changed_by", "changed_on", "remark"],
+ "fields": [
+  {"fieldname": "property", "fieldtype": "Link", "label": "Property", "options": "Property", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "business_date", "fieldtype": "Date", "label": "Date", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "meal", "fieldtype": "Select", "label": "Meal", "options": "Breakfast\nLunch\nDinner", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "reservation", "fieldtype": "Link", "label": "Reservation", "options": "Reservation", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "room", "fieldtype": "Data", "label": "Room"},
+  {"fieldname": "guest_name", "fieldtype": "Data", "label": "Guest"},
+  {"fieldname": "covers", "fieldtype": "Int", "label": "People who ate", "default": "1"},
+  {"fieldname": "came", "fieldtype": "Check", "label": "Came", "default": "1", "in_list_view": 1},
+  {"fieldname": "ticked_by", "fieldtype": "Data", "label": "First ticked by", "read_only": 1},
+  {"fieldname": "ticked_on", "fieldtype": "Datetime", "label": "First ticked on", "read_only": 1},
+  {"fieldname": "changed_by", "fieldtype": "Data", "label": "Last changed by", "read_only": 1},
+  {"fieldname": "changed_on", "fieldtype": "Datetime", "label": "Last changed on", "read_only": 1},
+  {"fieldname": "remark", "fieldtype": "Small Text", "label": "Remark"}
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-15 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "SR Customisation",
+ "name": "SR Meal Tick",
+ "owner": "Administrator",
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 0, "report": 1, "export": 1},
+  {"role": "Hotel Admin", "read": 1, "report": 1, "export": 1},
+  {"role": "F&B Manager", "read": 1, "report": 1, "export": 1}
+ ],
+ "sort_field": "business_date",
+ "sort_order": "DESC",
+ "states": []
+}

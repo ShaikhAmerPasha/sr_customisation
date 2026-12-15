@@ -319,12 +319,12 @@ override_whitelisted_methods = {
 
 doc_events = {
 	"Corporate Account": {"validate": "sr_customisation.gst.corporate_validate"},
-	"Folio": {"validate": "sr_customisation.card_expiry.attach_folio"},
+	"Folio": {"validate": ["sr_customisation.card_expiry.attach_folio", "sr_customisation.pos_waive.folio_save_lock"]},
 	"POS Order": {"validate": "sr_customisation.card_expiry.attach"},
 	"Reservation": {
 		"before_validate": "sr_customisation.rates.inject_agreed_rate",
 		"validate": ["sr_customisation.rates.apply_complimentary", "sr_customisation.room_ready.validate",
-		             "sr_customisation.rates.keep_youth_within_adults"],
+		             "sr_customisation.rates.keep_youth_within_adults", "sr_customisation.pos_waive.comp_flag_lock"],
 		"on_update": "sr_customisation.pos_view.sync_pos_order_room",
 		"after_insert": "sr_customisation.rates.add_comment_after_insert",
 	},

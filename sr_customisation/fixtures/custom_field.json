@@ -470,5 +470,50 @@
   "insert_after": "sr_is_comp",
   "depends_on": "eval:doc.sr_is_comp",
   "module": "SR Customisation"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Property",
+  "module": "SR Customisation",
+  "name": "Property-sr_meals_sb",
+  "fieldname": "sr_meals_sb",
+  "fieldtype": "Section Break",
+  "label": "Meal list",
+  "insert_after": "sr_beverage_categories"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Property",
+  "module": "SR Customisation",
+  "name": "Property-sr_map_meals",
+  "fieldname": "sr_map_meals",
+  "fieldtype": "Select",
+  "label": "Half board (MAP) includes",
+  "options": "Breakfast + Lunch or Dinner\nBreakfast + Lunch\nBreakfast + Dinner",
+  "default": "Breakfast + Lunch or Dinner",
+  "insert_after": "sr_meals_sb"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Property",
+  "module": "SR Customisation",
+  "name": "Property-sr_breakfast_until",
+  "fieldname": "sr_breakfast_until",
+  "fieldtype": "Time",
+  "label": "Breakfast list until",
+  "default": "11:00:00",
+  "insert_after": "sr_map_meals",
+  "description": "Only picks which list opens first. A meal can be ticked at any time."
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Property",
+  "module": "SR Customisation",
+  "name": "Property-sr_lunch_until",
+  "fieldname": "sr_lunch_until",
+  "fieldtype": "Time",
+  "label": "Lunch list until",
+  "default": "16:00:00",
+  "insert_after": "sr_breakfast_until"
  }
 ]

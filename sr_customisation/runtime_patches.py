@@ -27,7 +27,76 @@ def apply(*_args, **_kwargs):
 		_patch_checkout_preview()
 		_patch_gst_split()
 		_patch_stay_rules()
+		_patch_pos_waive()
+		_patch_health()
 		_done = True  # only after both patches are in; a failed import is retried on the next request
+
+
+def guard_status() -> list[str]:
+	"""The waive guards that are NOT in place (empty list = all good). A Kamra upgrade that renames one of these
+	would otherwise leave the complimentary-bill protection off without a sound."""
+	import importlib
+
+	apply()
+	return [
+		f"{mod}.{name}"
+		for mod, name in (("pos", "mark_nc"), ("api", "void_folio_charge"), ("api", "correct_folio_charge"),
+		                  ("api", "post_allowance"), ("api", "post_discount"))
+		if not getattr(getattr(importlib.import_module(f"kamra.{mod}"), name, None), "_sr_waive", False)
+	]
+
+
+def _waivers_check() -> dict:
+	"""Who can waive a complimentary guest's bill: meant to be the GM and the MD, so one or two logins."""
+	import frappe
+	from kamra import health
+
+	users = frappe.db.sql_list(
+		"""SELECT DISTINCT hr.parent FROM `tabHas Role` hr JOIN `tabUser` u ON u.name = hr.parent
+		WHERE hr.parenttype = 'User' AND hr.role IN ('General Manager', 'Managing Director') AND u.enabled = 1
+		AND u.name != 'Administrator'""")
+	if not users:
+		status, text = "attention", "No login holds the General Manager or Managing Director role yet, so nobody can waive."
+	elif len(users) > 2:
+		status, text = "attention", f"{len(users)} logins can waive ({', '.join(users)}). Expected the GM and the MD only."
+	else:
+		status, text = "passed", f"Can waive: {', '.join(users)}."
+	return health._check("sr_waivers", "Who can waive complimentary bills", status, text)
+
+
+def _patch_health():
+	"""Kamra's System Health page gets one more check: the complimentary-bill guards are on."""
+	from kamra import health
+
+	original = getattr(health, "system_health", None)
+	if original is None or getattr(original, "_sr_guard", False):
+		return
+	import functools
+
+	import frappe
+
+	@frappe.whitelist()
+	@functools.wraps(original)
+	def system_health(*a, **kw):
+		out = original(*a, **kw)
+		off = guard_status()
+		check = health._check("sr_guards", "Complimentary bill guards", "failed" if off else "passed",
+		                      ("OFF for: " + ", ".join(off) + ". Kamra changed; update sr_customisation.") if off
+		                      else "On: only the GM or MD can waive a complimentary guest's bill.")
+		out["checks"].append(check)
+		out["summary"][check["status"]] = out["summary"].get(check["status"], 0) + 1
+		if off:
+			out["overall"] = "failed"
+		who = _waivers_check()
+		out["checks"].append(who)
+		out["summary"][who["status"]] = out["summary"].get(who["status"], 0) + 1
+		if who["status"] == "attention" and out["overall"] == "passed":
+			out["overall"] = "attention"
+		return out
+
+	system_health._sr_guard = True
+	system_health._sr = getattr(original, "_sr", False)
+	health.system_health = system_health
 
 
 def _patch_id_numbers():
@@ -328,3 +397,57 @@ def _patch_stay_rules():
 
 		checked_in._sr_sign = True
 		api.check_in = checked_in
+
+
+def _patch_pos_waive():
+	"""Marking a complimentary guest's restaurant bill NC is for the GM and the MD only (see pos_waive.py)."""
+	import functools
+
+	import frappe
+	from kamra import pos
+	from sr_customisation import pos_waive
+
+	original = getattr(pos, "mark_nc", None)
+	if original is None or getattr(original, "_sr_waive", False):
+		return
+
+	@frappe.whitelist(methods=["POST"])
+	@functools.wraps(original)
+	def mark_nc(order, authorized_by="", note="", undo=0, **kw):
+		problem = pos_waive.waive_problem(order, undo, note)
+		if problem:
+			frappe.throw(problem, frappe.PermissionError)
+		if not (authorized_by or "").strip() and not int(undo or 0):
+			authorized_by = frappe.db.get_value("User", frappe.session.user, "full_name") or frappe.session.user
+		return original(order, authorized_by, note, undo, **kw)
+
+	mark_nc._sr_waive = True
+	mark_nc._sr = getattr(original, "_sr", False)
+	pos.mark_nc = mark_nc
+
+	# the other ways to take a restaurant line off a complimentary guest's folio
+	from kamra import api
+
+	def guard(name, row_arg):
+		fn = getattr(api, name, None)
+		if fn is None or getattr(fn, "_sr_waive", False):
+			return  # a missing one is reported by guard_status(), never a crash
+
+		@frappe.whitelist(methods=["POST"] if name != "void_folio_charge" else None)
+		@functools.wraps(fn)
+		def wrapped(*a, **kw):
+			folio = kw["folio"] if "folio" in kw else (a[0] if a else None)
+			row = (kw.get(row_arg) if row_arg in kw else (a[1] if row_arg and len(a) > 1 else None)) if row_arg else None
+			problem = pos_waive.folio_problem(folio, row)
+			if problem:
+				frappe.throw(problem, frappe.PermissionError)
+			return fn(*a, **kw)
+
+		wrapped._sr_waive = True
+		wrapped._sr = getattr(fn, "_sr", False)
+		setattr(api, name, wrapped)
+
+	guard("void_folio_charge", "charge_row")
+	guard("correct_folio_charge", "charge_row")
+	guard("post_allowance", None)
+	guard("post_discount", None)

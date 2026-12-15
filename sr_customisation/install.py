@@ -172,7 +172,38 @@ def ensure_ap_meal_plan():
 		                "price_per_adult": 0, "price_per_child": 0}).insert(ignore_permissions=True)
 
 
+WAIVE_ROLES = ("General Manager", "Managing Director")
+
+
+def ensure_waive_roles():
+	"""The two roles that may waive a complimentary guest's restaurant bill (see pos_waive.py).
+
+	Only the roles are made here. The GM and the MD get their own logins later: give each login its role and
+	the Hotel Admin role (full access)."""
+	for role in WAIVE_ROLES:
+		if not frappe.db.exists("Role", role):
+			frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 1}).insert(ignore_permissions=True)
+	# Kamra's "General Manager" Role Profile only has Hotel Admin + Finance; add the waive role so a login made from
+	# it can waive. The MD gets a profile of the same shape. Added once: a role the hotel later removes stays removed.
+	for profile, extra in (("General Manager", ("Hotel Admin", "Finance")), ("Managing Director", ("Hotel Admin", "Finance"))):
+		marker = f"sr_waive_profile_{profile}"
+		if frappe.db.get_default(marker):
+			continue
+		roles = [profile, *extra]
+		if frappe.db.exists("Role Profile", profile):
+			doc = frappe.get_doc("Role Profile", profile)
+			have = {r.role for r in doc.roles}
+			for r in roles:
+				if r not in have:
+					doc.append("roles", {"role": r})
+		else:
+			doc = frappe.get_doc({"doctype": "Role Profile", "role_profile": profile, "roles": [{"role": r} for r in roles]})
+		doc.save(ignore_permissions=True)
+		frappe.db.set_default(marker, "1")
+
+
 def after_migrate():
+	ensure_waive_roles()
 	ensure_ap_meal_plan()
 	ensure_stay_times()
 	ensure_rate_policy_defaults()

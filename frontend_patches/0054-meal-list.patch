@@ -1,0 +1,153 @@
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index c99304a..ffea0df 100644
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -87,2 +87,3 @@ const ReservationRoute = lazy(() => import("./screens/ReservationRoute"))
+ const IdDesk = lazy(() => import("./screens/IdDesk"))
++const SrMealList = lazy(() => import("./screens/SrMealList"))
+ const CalendarView = lazy(() =>
+@@ -231,2 +232,3 @@ export default function App() {
+           <Route path="id-desk" element={<IdDesk />} />
++          <Route path="meal-list" element={<SrMealList />} />
+           <Route path="grc/:name" element={<RegistrationCard />} />
+diff --git a/frontend/src/lib/apps.ts b/frontend/src/lib/apps.ts
+index 5af9cdd..b1f3c31 100644
+--- a/frontend/src/lib/apps.ts
++++ b/frontend/src/lib/apps.ts
+@@ -148,2 +148,4 @@ export const APPS: AppDef[] = [
+         keywords: ["Scan ID", "Aadhaar", "Camera", "Scanned cards"] },
++      { to: "/meal-list", label: "Meal List", icon: UtensilsCrossed,
++        keywords: ["Breakfast", "Lunch", "Dinner", "Meal plan", "Who ate", "Half board"] },
+       { to: "/billing", label: "Billing", icon: Receipt,
+@@ -226,2 +228,4 @@ export const APPS: AppDef[] = [
+       { to: "/kitchen", label: "Kitchen Display", icon: ConciergeBell },
++      { to: "/meal-list", label: "Meal List", icon: ClipboardList,
++        keywords: ["Breakfast", "Lunch", "Dinner", "Meal plan", "Who ate", "Half board"] },
+       { to: "/menu-items", label: "Menu", icon: ClipboardList },
+diff --git a/frontend/src/screens/SrMealList.tsx b/frontend/src/screens/SrMealList.tsx
+new file mode 100644
+index 0000000..f5ba26a
+--- /dev/null
++++ b/frontend/src/screens/SrMealList.tsx
+@@ -0,0 +1,121 @@
++import { useCallback, useEffect, useState } from "react"
++import { Printer } from "lucide-react"
++import { call, getCurrentProperty } from "../lib/api"
++import { serverError } from "../lib/resource"
++import { Button } from "../components/ui/button"
++import { useT } from "../lib/i18n"
++
++interface Row { reservation: string; room: string; guest: string; plan: string; people: number; came: number; covers: number; by: string | null; pick_one: boolean; both_meals: boolean }
++interface List { meal: string; date: string; rows: Row[]; rooms: number; rooms_came: number; people_came: number; meals: string[]; missing: string[] }
++
++const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
++const PLAN: Record<string, string> = { CP: "Breakfast", MAP: "Half board", AP: "Full board" }
++
++/** SR: who ate the meal their room plan includes. Nothing is billed; the restaurant ticks the rooms that came.
++ *  The list is the meal the staff open, the clock only picks which one opens first. */
++export default function SrMealList() {
++  const { t } = useT()
++  const [date, setDate] = useState(iso(new Date()))
++  const [meal, setMeal] = useState<string | null>(null)
++  const [data, setData] = useState<List | null>(null)
++  const [find, setFind] = useState("")
++  const [error, setError] = useState<string | null>(null)
++  const [busy, setBusy] = useState<string | null>(null)
++
++  const load = useCallback(async () => {
++    try {
++      const d = await call<List>("sr_customisation.meal_list.meal_list", { property: getCurrentProperty(), date, ...(meal ? { meal } : {}) })
++      setData(d)
++      if (!meal) setMeal(d.meal)
++      setError(null)
++    } catch (e) {
++      setError(serverError(e))
++    }
++  }, [date, meal])
++  useEffect(() => { void load() }, [load])
++
++  async function tick(r: Row, came: boolean, covers?: number) {
++    setBusy(r.reservation)
++    try {
++      await call("sr_customisation.meal_list.tick_meal", { reservation: r.reservation, date, meal: data?.meal, came: came ? 1 : 0, ...(covers ? { covers } : {}) })
++      await load()
++    } catch (e) {
++      setError(serverError(e))
++    } finally {
++      setBusy(null)
++    }
++  }
++
++  const rows = (data?.rows ?? []).filter((r) => !find.trim() || `${r.room} ${r.guest}`.toLowerCase().includes(find.trim().toLowerCase()))
++  return (
++    <div className="space-y-3">
++      <div className="flex flex-wrap items-end gap-3">
++        <div>
++          <h1 className="text-xl font-semibold text-zinc-900">{t("Meal list")}<span className="hidden print:inline">{` · ${t(data?.meal ?? "")} · ${date}`}</span></h1>
++          <p className="text-sm text-zinc-500 print:hidden">{t("Guests whose room plan includes this meal. Tick the rooms that came. Nothing is billed.")}</p>
++        </div>
++        <span className="flex-1" />
++        <label className="text-xs text-zinc-500 print:hidden">{t("Date")}
++          <input type="date" value={date} max={iso(new Date())} onChange={(e) => setDate(e.target.value)} className="mt-0.5 block rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm text-zinc-800" /></label>
++        <Button variant="outline" className="print:hidden" onClick={() => window.print()}><Printer className="size-4" aria-hidden />{t("Print")}</Button>
++      </div>
++      <div className="flex flex-wrap items-center gap-2">
++        <div role="tablist" className="flex rounded-md border border-zinc-200 bg-white p-0.5 text-sm">
++          {(data?.meals ?? ["Breakfast", "Lunch", "Dinner"]).map((m) => (
++            <button key={m} role="tab" aria-selected={meal === m} onClick={() => setMeal(m)}
++              className={"rounded px-3 py-1 font-medium print:hidden " + (meal === m ? "bg-brand-600 text-white" : "text-zinc-600 hover:bg-zinc-100")}>{t(m)}</button>
++          ))}
++        </div>
++        <input value={find} aria-label={t("Find a room or guest")} onChange={(e) => setFind(e.target.value)} placeholder={t("Find a room or guest")} className="rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm print:hidden" />
++        {data && <span className="text-sm text-zinc-600">{t("{a} of {b} rooms came · {p} people", { a: String(data.rooms_came), b: String(data.rooms), p: String(data.people_came) })}</span>}
++      </div>
++      {data && data.missing.length > 0 && (
++        <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 print:hidden">
++          {t("No one is ticked for:")}{" "}
++          {data.missing.map((m) => (
++            <button key={m} className="me-2 font-medium underline" onClick={() => setMeal(m)}>{t(m)}</button>
++          ))}
++          {t("Was the list forgotten?")}
++        </p>
++      )}
++      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
++      {data && data.rows.length === 0 && <p className="rounded-xl border border-zinc-200 bg-white p-4 text-sm text-zinc-500">{t("No stay has this meal in its plan on this date.")}</p>}
++      {rows.length > 0 && (
++        <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
++          <table className="w-full text-sm">
++            <thead>
++              <tr className="border-b border-zinc-200 text-left text-xs text-zinc-500">
++                <th className="px-3 py-2 font-medium">{t("Room")}</th><th className="px-3 py-2 font-medium">{t("Guest")}</th>
++                <th className="px-3 py-2 font-medium">{t("Plan")}</th><th className="px-3 py-2 font-medium">{t("People who ate")}</th>
++                <th className="px-3 py-2 font-medium">{t("Came")}</th><th className="px-3 py-2 font-medium">{t("Ticked by")}</th>
++              </tr>
++            </thead>
++            <tbody>
++              {rows.map((r) => (
++                <tr key={r.reservation} className={"border-b border-zinc-100 " + (r.came ? "bg-emerald-50/50" : "")}>
++                  <td className="px-3 py-2 font-medium">{r.room}</td>
++                  <td className="px-3 py-2">{r.guest}
++                    {r.pick_one && <span className="ms-2 text-xs text-zinc-500">{t("lunch or dinner")}</span>}
++                    {r.both_meals && <span className="ms-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800">{t("Had both lunch and dinner: one is chargeable")}</span>}
++                  </td>
++                  <td className="px-3 py-2">{t(PLAN[r.plan] ?? r.plan)}</td>
++                  <td className="whitespace-nowrap px-3 py-2">
++                    <input type="number" min={1} max={r.people} defaultValue={r.covers} key={`${r.reservation}-${r.covers}-${r.came}`} aria-label={t("People who ate")}
++                      className="w-16 rounded-md border border-zinc-300 px-2 py-1 text-sm" disabled={busy === r.reservation}
++                      onBlur={(e) => { const n = Number(e.target.value); if (r.came && n >= 1 && n <= r.people && n !== r.covers) void tick(r, true, n) }} />
++                    <span className="ms-1 text-xs text-zinc-400">/ {r.people}</span>
++                  </td>
++                  <td className="px-3 py-2">
++                    <input type="checkbox" className="size-5 accent-brand-600" checked={!!r.came} disabled={busy === r.reservation}
++                      aria-label={t("Came: room {room}", { room: r.room })} onChange={(e) => void tick(r, e.target.checked)} />
++                  </td>
++                  <td className="px-3 py-2 text-xs text-zinc-500">{r.by ?? ""}</td>
++                </tr>
++              ))}
++            </tbody>
++          </table>
++        </div>
++      )}
++    </div>
++  )
++}
