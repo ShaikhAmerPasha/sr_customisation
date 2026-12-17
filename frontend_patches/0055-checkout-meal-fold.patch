@@ -1,0 +1,34 @@
+diff --git a/frontend/src/components/CheckOutDialog.tsx b/frontend/src/components/CheckOutDialog.tsx
+index e95f8ea..5afd193 100644
+--- a/frontend/src/components/CheckOutDialog.tsx
++++ b/frontend/src/components/CheckOutDialog.tsx
+@@ -249,15 +249,21 @@ function foldMeal<T extends { charge_type: string; description: string; amount:
+ ): T[] {
+-  const rooms = new Map<string, T>()
++  // The meal joins the room line of its night. A night that can't be told apart (two undated room lines, or an
++  // extra-night charge) is left as separate rows rather than counted twice.
++  const key = (l: T) => `${l.folio}|${day(l)}`
++  const night = (l: T) => l.charge_type === "Room" && !/extra night/i.test(l.description)
++  const seen = new Map<string, number>()
++  for (const l of lines) if (night(l)) seen.set(key(l), (seen.get(key(l)) ?? 0) + 1)
++  const rooms = new Map<string, { orig: T; merged: T }>()
+   for (const l of lines)
+-    if (l.charge_type === "Room") rooms.set(`${l.folio}|${day(l)}`, { ...l, description: `${l.description} · ${translate("meal included")}` })
++    if (night(l) && seen.get(key(l)) === 1)
++      rooms.set(key(l), { orig: l, merged: { ...l, description: `${l.description} · ${translate("meal included")}` } })
+   const out: T[] = []
+   for (const l of lines) {
+-    const key = `${l.folio}|${day(l)}`
+-    if (l.charge_type === "Meal Plan" && rooms.has(key)) {
+-      const r = rooms.get(key) as T
+-      r.amount += l.amount
+-      r.gst_amount += l.gst_amount
++    const hit = rooms.get(key(l))
++    if (l.charge_type === "Meal Plan" && hit) {
++      hit.merged.amount += l.amount
++      hit.merged.gst_amount += l.gst_amount
+       continue
+     }
+-    out.push(l.charge_type === "Room" ? (rooms.get(key) ?? l) : l)
++    out.push(hit && hit.orig === l ? hit.merged : l)
+   }
